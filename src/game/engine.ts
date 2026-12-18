@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AlpineAudioSynth } from './audio';
 import {
   clearSaveData,
+  DEFAULT_SAVE,
   getMapInfo,
   getUpgradeCost,
   getVehicleSpec,
@@ -29,6 +30,7 @@ import {
   VehicleRig,
 } from './models';
 import { getOnFootWeaponSpec, ON_FOOT_WEAPONS, TEFLON_ARMOUR_SPEC } from './onFootWeapons';
+import { DEFAULT_PHOTO_SETTINGS, PhotoModePipeline } from './photoPostFx';
 import { createProceduralTextures, ProceduralTextureSet } from './textures';
 import {
   ActiveMissionSnapshot,
@@ -39,6 +41,7 @@ import {
   MiniMapEntity,
   OnFootWeaponId,
   OpSpec,
+  PhotoSettings,
   SaveData,
   UpgradeKey,
   VehicleId,
@@ -122,7 +125,7 @@ interface SkidMark {
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onSaveUpdate: (save: SaveData) => void;
-  onRequestModal: (modal: 'garage' | 'map' | 'pause') => void;
+  onRequestModal: (modal: 'garage' | 'map' | 'pause' | 'photo') => void;
   onModeChange: (mode: GameMode) => void;
 }
 
@@ -177,6 +180,30 @@ export class ChinookGameEngine {
   private wantedDecayTimer = 0;
   private policeSpawnCooldown = 0;
   private trafficCars: TrafficCar[] = [];
+
+  // Cinematic Photo Mode Free-Orbit & Post-Processing State
+  private photoPipeline!: PhotoModePipeline;
+  private photoMode = false;
+  private photoSettings: PhotoSettings = { ...DEFAULT_PHOTO_SETTINGS };
+  private photoYaw = 0.72;
+  private photoPitch = 0.28;
+  private photoDist = 20;
+  private photoTargetX = 0;
+  private photoTargetY = 1.6;
+  private photoTargetZ = 0;
+  private curPhotoYaw = 0.72;
+  private curPhotoPitch = 0.28;
+  private curPhotoDist = 20;
+  private curPhotoTargetX = 0;
+  private curPhotoTargetY = 1.6;
+  private curPhotoTargetZ = 0;
+  private photoDragging = false;
+  private photoLastPointerX = 0;
+  private photoLastPointerY = 0;
+  private photoActivePointers = new Map<number, { x: number; y: number }>();
+  private photoPinchStartDist = 0;
+  private photoPinchStartZoom = 20;
+  private savedGameplayFov = 27;
 
   // Guidance compass arrow orbiting player + objective beacon
   private compassArrow: THREE.Group;
@@ -336,13 +363,24 @@ export class ChinookGameEngine {
       this.renderer.compile(this.scene, this.camera);
     }
 
+    // Initialize Photo Mode GPU post-processing pipeline (Bokeh DOF + Color Grade)
+    this.photoPipeline = new PhotoModePipeline(
+      this.renderer,
+      this.scene,
+      this.camera,
+      this.isSoftwareGl,
+    );
+
     // Event bindings
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
     this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerUp);
+    this.renderer.domElement.addEventListener('wheel', this.handleWheel, { passive: false });
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
 
     this.callbacks.onSaveUpdate({ ...this.save });
@@ -439,6 +477,99 @@ export class ChinookGameEngine {
     this.callbacks.onModeChange('playing');
     this.showToast('Press V to Exit Car · C for GTA Chase Cam · Space to Drift · F to Shoot', 'info');
     this.emitHud();
+  }
+
+  public isSoftwareRenderer(): boolean {
+    return this.isSoftwareGl;
+  }
+
+  public enterPhotoMode(initialSettings?: PhotoSettings): void {
+    if (this.photoMode) return;
+    this.photoMode = true;
+    this.paused = true;
+    this.pointerDown = false;
+    this.photoDragging = false;
+    this.photoActivePointers.clear();
+    if (initialSettings) {
+      this.photoSettings = { ...initialSettings };
+    }
+    this.savedGameplayFov = this.camera.fov;
+    this.resetPhotoCamera(true);
+    this.photoPipeline.applySettings(this.photoSettings, performance.now() * 0.001);
+    this.audio.updateContinuous(0, 0, false, false);
+  }
+
+  public exitPhotoMode(): void {
+    if (!this.photoMode) return;
+    this.photoMode = false;
+    this.paused = false;
+    this.photoDragging = false;
+    this.photoActivePointers.clear();
+    this.photoPipeline.setInactive();
+    this.camera.fov = this.savedGameplayFov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  public updatePhotoSettings(settings: PhotoSettings): void {
+    this.photoSettings = { ...settings };
+    if (this.photoMode) {
+      this.camera.fov = settings.fov;
+      this.camera.updateProjectionMatrix();
+      this.photoPipeline.applySettings(this.photoSettings, performance.now() * 0.001);
+    }
+  }
+
+  public resetPhotoCamera(snap = false): void {
+    const px = this.getActivePlayerX();
+    const pz = this.getActivePlayerZ();
+    const heading = this.getActivePlayerHeading();
+    // Hero front-3/4 cinematic framing angled gracefully across the vehicle / character
+    this.photoTargetX = px;
+    this.photoTargetY = this.isOnFoot ? 1.55 : 1.35;
+    this.photoTargetZ = pz;
+    this.photoYaw = heading + 0.68;
+    this.photoPitch = this.isOnFoot ? 0.16 : 0.24;
+    this.photoDist = this.isOnFoot ? 9.5 : 16.5;
+
+    if (snap) {
+      this.curPhotoTargetX = this.photoTargetX;
+      this.curPhotoTargetY = this.photoTargetY;
+      this.curPhotoTargetZ = this.photoTargetZ;
+      this.curPhotoYaw = this.photoYaw;
+      this.curPhotoPitch = this.photoPitch;
+      this.curPhotoDist = this.photoDist;
+      this.applyPhotoCameraTransform();
+    }
+  }
+
+  public autoFocusPhotoCamera(): number {
+    const px = this.getActivePlayerX();
+    const py = this.isOnFoot ? 1.5 : 1.2;
+    const pz = this.getActivePlayerZ();
+    const dist = Math.hypot(
+      this.camera.position.x - px,
+      this.camera.position.y - py,
+      this.camera.position.z - pz,
+    );
+    const clamped = Math.max(4, Math.min(120, Number(dist.toFixed(1))));
+    this.photoSettings.focusDistance = clamped;
+    if (this.photoMode) {
+      this.photoPipeline.applySettings(this.photoSettings, performance.now() * 0.001);
+    }
+    return clamped;
+  }
+
+  public adjustPhotoZoom(delta: number): void {
+    this.photoDist = Math.max(4, Math.min(110, this.photoDist + delta));
+  }
+
+  public capturePhotoScreenshot(): string {
+    this.audio.unlock();
+    this.audio.playCameraShutter();
+    this.applyPhotoCameraTransform();
+    this.camera.fov = this.photoSettings.fov;
+    this.camera.updateProjectionMatrix();
+    return this.photoPipeline.captureScreenshot(this.photoSettings);
   }
 
   public setPaused(paused: boolean): void {
@@ -752,6 +883,47 @@ export class ChinookGameEngine {
     this.recomputePlayerStats(true);
     this.commitSave();
     this.showToast('Progress reset to starter Chinook 4x4', 'info');
+  }
+
+  public importSaveJson(rawJson: string): boolean {
+    try {
+      const parsed = JSON.parse(rawJson) as Partial<SaveData>;
+      if (!parsed || typeof parsed !== 'object') return false;
+      this.clearMissions();
+      this.save = {
+        ...DEFAULT_SAVE,
+        ...parsed,
+        upgrades: {
+          ...DEFAULT_SAVE.upgrades,
+          ...(parsed.upgrades ?? {}),
+        },
+        vehiclePaint: {
+          ...DEFAULT_SAVE.vehiclePaint,
+          ...(parsed.vehiclePaint ?? {}),
+        },
+        marketInventory: {
+          ...DEFAULT_SAVE.marketInventory,
+          ...(parsed.marketInventory ?? {}),
+        },
+        ownedVehicles: Array.isArray(parsed.ownedVehicles)
+          ? parsed.ownedVehicles
+          : DEFAULT_SAVE.ownedVehicles,
+        ownedWeapons: Array.isArray(parsed.ownedWeapons)
+          ? parsed.ownedWeapons
+          : DEFAULT_SAVE.ownedWeapons,
+        ownedOnFootWeapons: Array.isArray(parsed.ownedOnFootWeapons)
+          ? parsed.ownedOnFootWeapons
+          : DEFAULT_SAVE.ownedOnFootWeapons,
+      };
+      this.loadMap(this.save.currentMap, true);
+      this.rebuildPlayerVehicle();
+      this.recomputePlayerStats(true);
+      this.commitSave();
+      this.showToast('Standalone save file imported', 'cash');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   public buyLuaMarketItem(item: LuaMarketItem, buyPrice: number): boolean {
@@ -1430,7 +1602,12 @@ export class ChinookGameEngine {
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
     this.updateScene(dt);
-    this.renderer.render(this.scene, this.camera);
+    if (this.photoMode) {
+      this.photoPipeline.applySettings(this.photoSettings, performance.now() * 0.001);
+      this.photoPipeline.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);
@@ -1456,7 +1633,78 @@ export class ChinookGameEngine {
     this.frameId = window.setTimeout(poll, 5);
   }
 
+  private applyPhotoCameraTransform(): void {
+    const cosP = Math.cos(this.curPhotoPitch);
+    const camX = this.curPhotoTargetX + Math.sin(this.curPhotoYaw) * cosP * this.curPhotoDist;
+    const camY = Math.max(0.65, this.curPhotoTargetY + Math.sin(this.curPhotoPitch) * this.curPhotoDist);
+    const camZ = this.curPhotoTargetZ + Math.cos(this.curPhotoYaw) * cosP * this.curPhotoDist;
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.lookAt(this.curPhotoTargetX, this.curPhotoTargetY, this.curPhotoTargetZ);
+    // Keep shadow frustum sharp around the photo focal target
+    this.sunLight.position.set(this.curPhotoTargetX + 45, 72, this.curPhotoTargetZ + 32);
+    this.sunLight.target.position.set(this.curPhotoTargetX, 0, this.curPhotoTargetZ);
+  }
+
+  private updatePhotoCamera(dt: number): void {
+    // Free-fly camera target panning relative to current orbit yaw
+    const panSpeed = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 42 : 20) * dt;
+    const sinY = Math.sin(this.photoYaw);
+    const cosY = Math.cos(this.photoYaw);
+
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) {
+      this.photoTargetX -= sinY * panSpeed;
+      this.photoTargetZ -= cosY * panSpeed;
+    }
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) {
+      this.photoTargetX += sinY * panSpeed;
+      this.photoTargetZ += cosY * panSpeed;
+    }
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) {
+      this.photoTargetX -= cosY * panSpeed;
+      this.photoTargetZ += sinY * panSpeed;
+    }
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) {
+      this.photoTargetX += cosY * panSpeed;
+      this.photoTargetZ -= sinY * panSpeed;
+    }
+    if (this.keys.has('KeyE')) {
+      this.photoTargetY = Math.min(48, this.photoTargetY + panSpeed * 0.7);
+    }
+    if (this.keys.has('KeyQ')) {
+      this.photoTargetY = Math.max(0.5, this.photoTargetY - panSpeed * 0.7);
+    }
+
+    const maxR = this.builtMap.worldRadius * 1.15;
+    this.photoTargetX = Math.max(-maxR, Math.min(maxR, this.photoTargetX));
+    this.photoTargetZ = Math.max(-maxR, Math.min(maxR, this.photoTargetZ));
+
+    const damp = this.isSoftwareGl ? 1 : 1 - Math.exp(-10 * dt);
+    this.curPhotoYaw += (this.photoYaw - this.curPhotoYaw) * damp;
+    this.curPhotoPitch += (this.photoPitch - this.curPhotoPitch) * damp;
+    this.curPhotoDist += (this.photoDist - this.curPhotoDist) * damp;
+    this.curPhotoTargetX += (this.photoTargetX - this.curPhotoTargetX) * damp;
+    this.curPhotoTargetY += (this.photoTargetY - this.curPhotoTargetY) * damp;
+    this.curPhotoTargetZ += (this.photoTargetZ - this.curPhotoTargetZ) * damp;
+
+    if (Math.abs(this.camera.fov - this.photoSettings.fov) > 0.05) {
+      this.camera.fov += (this.photoSettings.fov - this.camera.fov) * damp;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.applyPhotoCameraTransform();
+  }
+
   private updateScene(dt: number): void {
+    // Photo Mode: keep camera orbit buttery smooth while optionally freezing world motion
+    if (this.photoMode) {
+      if (!this.photoSettings.frozen) {
+        this.updateAtmosphere(dt);
+        this.updateParticles(dt);
+      }
+      this.updatePhotoCamera(dt);
+      return;
+    }
+
     // Animate snow flurries & water ripple drift even on title screen
     this.updateAtmosphere(dt);
 
@@ -2551,6 +2799,7 @@ export class ChinookGameEngine {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.photoPipeline.setSize(w, h);
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
@@ -2578,10 +2827,24 @@ export class ChinookGameEngine {
       return;
     }
 
+    // Photo Mode handles its own movement/orbit shortcuts exclusively
+    if (this.photoMode) {
+      if (!e.repeat) {
+        if (e.code === 'Escape' || e.code === 'KeyP') {
+          this.callbacks.onRequestModal('photo');
+        } else if (e.code === 'KeyR') {
+          this.resetPhotoCamera(false);
+        }
+      }
+      return;
+    }
+
     // Edge-triggered gameplay shortcuts
     if (!e.repeat) {
       if (e.code === 'Escape') {
         this.callbacks.onRequestModal('pause');
+      } else if (e.code === 'KeyP') {
+        this.callbacks.onRequestModal('photo');
       } else if (e.code === 'KeyG') {
         this.callbacks.onRequestModal('garage');
       } else if (e.code === 'KeyE') {
@@ -2634,17 +2897,68 @@ export class ChinookGameEngine {
   private handleBlur = (): void => {
     this.keys.clear();
     this.pointerDown = false;
+    this.photoDragging = false;
+    this.photoActivePointers.clear();
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
+    if (this.photoMode) {
+      this.photoActivePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.photoActivePointers.size === 1) {
+        this.photoDragging = true;
+        this.photoLastPointerX = e.clientX;
+        this.photoLastPointerY = e.clientY;
+      } else if (this.photoActivePointers.size === 2) {
+        this.photoDragging = false;
+        const pts = Array.from(this.photoActivePointers.values());
+        this.photoPinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        this.photoPinchStartZoom = this.photoDist;
+      }
+      return;
+    }
+
     if (e.button === 0 && this.mode === 'playing' && !this.paused) {
       this.audio.unlock();
       this.pointerDown = true;
     }
   };
 
-  private handlePointerUp = (): void => {
+  private handlePointerMove = (e: PointerEvent): void => {
+    if (!this.photoMode) return;
+    if (this.photoActivePointers.has(e.pointerId)) {
+      this.photoActivePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (this.photoActivePointers.size === 2) {
+      const pts = Array.from(this.photoActivePointers.values());
+      const curDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (this.photoPinchStartDist > 8) {
+        const ratio = this.photoPinchStartDist / Math.max(8, curDist);
+        this.photoDist = Math.max(4, Math.min(110, this.photoPinchStartZoom * ratio));
+      }
+      return;
+    }
+    if (this.photoDragging) {
+      const dx = e.clientX - this.photoLastPointerX;
+      const dy = e.clientY - this.photoLastPointerY;
+      this.photoLastPointerX = e.clientX;
+      this.photoLastPointerY = e.clientY;
+      this.photoYaw -= dx * 0.0065;
+      this.photoPitch = Math.max(-0.08, Math.min(1.42, this.photoPitch + dy * 0.0055));
+    }
+  };
+
+  private handlePointerUp = (e: PointerEvent): void => {
     this.pointerDown = false;
+    this.photoActivePointers.delete(e.pointerId);
+    if (this.photoActivePointers.size === 0) {
+      this.photoDragging = false;
+    }
+  };
+
+  private handleWheel = (e: WheelEvent): void => {
+    if (!this.photoMode) return;
+    e.preventDefault();
+    this.photoDist = Math.max(4, Math.min(110, this.photoDist + e.deltaY * 0.025));
   };
 
   private handleContextLost = (e: Event): void => {
@@ -2663,10 +2977,14 @@ export class ChinookGameEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
+    window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.removeEventListener('wheel', this.handleWheel);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
 
+    this.photoPipeline.dispose();
     this.particleGeo.dispose();
     this.skidGeo.dispose();
     this.projectileGeo.dispose();

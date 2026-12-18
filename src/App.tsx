@@ -3,9 +3,16 @@ import { CalgaryMapModal } from './components/CalgaryMapModal';
 import { GarageModal } from './components/GarageModal';
 import { Hud } from './components/Hud';
 import { PauseModal } from './components/PauseModal';
+import { PhotoModeOverlay } from './components/PhotoModeOverlay';
 import { TitleScreen } from './components/TitleScreen';
 import { DEFAULT_SAVE } from './game/catalog';
 import { ChinookGameEngine } from './game/engine';
+import {
+  GitHubSyncReport,
+  loadCachedGitHubSync,
+  syncUpstreamGitHub,
+} from './game/githubSync';
+import { DEFAULT_PHOTO_SETTINGS, getPhotoFilterPreset } from './game/photoPostFx';
 import {
   GameMode,
   GarageTab,
@@ -14,6 +21,7 @@ import {
   MapId,
   ModalType,
   OnFootWeaponId,
+  PhotoSettings,
   SaveData,
   UpgradeKey,
   VehicleId,
@@ -29,17 +37,14 @@ export default function App() {
   const [garageTab, setGarageTab] = useState<GarageTab>('vehicles');
   const [save, setSave] = useState<SaveData>(DEFAULT_SAVE);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [photoSettings, setPhotoSettings] = useState<PhotoSettings>(DEFAULT_PHOTO_SETTINGS);
+  const [isSoftwareGl, setIsSoftwareGl] = useState(false);
+  const [gitSync, setGitSync] = useState<GitHubSyncReport>(() => loadCachedGitHubSync());
 
   const modalRef = useRef<ModalType>('none');
   modalRef.current = modal;
-
-  // Listen for Google Maps Platform Demo Key quota exhaustion events
-  useEffect(() => {
-    const onQuotaExceeded = () => setQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
-  }, []);
+  const photoSettingsRef = useRef<PhotoSettings>(DEFAULT_PHOTO_SETTINGS);
+  photoSettingsRef.current = photoSettings;
 
   // Mount Three.js WebGL engine once in an isolated ref container
   useEffect(() => {
@@ -56,7 +61,14 @@ export default function App() {
       onRequestModal: (requested) => {
         setModal((prev) => {
           const next = prev === requested ? 'none' : requested;
-          engine.setPaused(next !== 'none');
+          if (prev === 'photo' && next !== 'photo') {
+            engine.exitPhotoMode();
+          }
+          if (next === 'photo') {
+            engine.enterPhotoMode(photoSettingsRef.current);
+          } else {
+            engine.setPaused(next !== 'none');
+          }
           return next;
         });
       },
@@ -66,6 +78,7 @@ export default function App() {
     });
 
     engineRef.current = engine;
+    setIsSoftwareGl(engine.isSoftwareRenderer());
     return () => {
       engine.dispose();
       engineRef.current = null;
@@ -94,7 +107,48 @@ export default function App() {
     engineRef.current?.setPaused(true);
   }, []);
 
+  const openPhoto = useCallback(() => {
+    setModal('photo');
+    engineRef.current?.enterPhotoMode(photoSettingsRef.current);
+  }, []);
+
+  const closePhoto = useCallback(() => {
+    engineRef.current?.exitPhotoMode();
+    setModal('none');
+  }, []);
+
+  const handlePhotoSettingsChange = useCallback((next: PhotoSettings) => {
+    setPhotoSettings(next);
+    engineRef.current?.updatePhotoSettings(next);
+  }, []);
+
+  const handleAutoFocus = useCallback(() => {
+    const dist = engineRef.current?.autoFocusPhotoCamera();
+    if (typeof dist === 'number') {
+      setPhotoSettings((prev) => {
+        const next = { ...prev, focusDistance: dist };
+        engineRef.current?.updatePhotoSettings(next);
+        return next;
+      });
+    }
+  }, []);
+
+  const handleResetPhotoCamera = useCallback(() => {
+    engineRef.current?.resetPhotoCamera(false);
+  }, []);
+
+  const handlePhotoZoom = useCallback((delta: number) => {
+    engineRef.current?.adjustPhotoZoom(delta);
+  }, []);
+
+  const handleCapturePhoto = useCallback(() => {
+    return engineRef.current?.capturePhotoScreenshot() ?? '';
+  }, []);
+
   const closeModal = useCallback(() => {
+    if (modalRef.current === 'photo') {
+      engineRef.current?.exitPhotoMode();
+    }
     setModal('none');
     engineRef.current?.setPaused(false);
   }, []);
@@ -163,6 +217,10 @@ export default function App() {
     engineRef.current?.resetProgress();
   }, []);
 
+  const handleImportSave = useCallback((rawJson: string) => {
+    return engineRef.current?.importSaveJson(rawJson) ?? false;
+  }, []);
+
   const handleBuyLuaItem = useCallback((item: LuaMarketItem, buyPrice: number) => {
     engineRef.current?.buyLuaMarketItem(item, buyPrice);
   }, []);
@@ -183,48 +241,83 @@ export default function App() {
     engineRef.current?.saveCustomContentLuaOverride(script);
   }, []);
 
+  const handleSyncGitHub = useCallback(async () => {
+    setGitSync((prev) => ({ ...prev, state: 'syncing', message: 'Checking upstream GitHub repos...' }));
+    const report = await syncUpstreamGitHub();
+    setGitSync(report);
+    if (report.customContentLua) {
+      engineRef.current?.saveCustomContentLuaOverride(report.customContentLua);
+    }
+  }, []);
+
+  // Perform one quiet background sync check on initial load (falls back cleanly if offline/private)
+  useEffect(() => {
+    let active = true;
+    syncUpstreamGitHub().then((report) => {
+      if (!active) return;
+      setGitSync(report);
+      if (report.customContentLua) {
+        engineRef.current?.saveCustomContentLuaOverride(report.customContentLua);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const mapGeo = engineRef.current?.getMapRoadsAndRiver();
+
+  // Only apply CSS color filter preview when running software WebGL (GPU browsers use live GLSL shader)
+  const softwarePreviewFilter = (() => {
+    if (modal !== 'photo' || !isSoftwareGl) return undefined;
+    const preset = getPhotoFilterPreset(photoSettings.filter);
+    const exp = `brightness(${photoSettings.exposure.toFixed(2)})`;
+    return preset.cssFilter === 'none' ? exp : `${preset.cssFilter} ${exp}`;
+  })();
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#11171c]">
-      {/* Google Maps Platform Demo Key Quota Banner */}
-      {quotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
-
       {/* Isolated WebGL Viewport Container */}
-      <div ref={canvasHostRef} className="absolute inset-0 w-full h-full" />
+      <div
+        ref={canvasHostRef}
+        className="absolute inset-0 w-full h-full"
+        style={softwarePreviewFilter ? { filter: softwarePreviewFilter } : undefined}
+      />
 
       {/* Title Screen over Live 3D Bow Valley Foothills Orbit */}
       {mode === 'title' && <TitleScreen save={save} onStart={handleStart} />}
 
-      {/* Active Playing Perimeter HUD */}
-      {mode === 'playing' && hud && mapGeo && (
+      {/* Active Playing Phone-First HUD (automatically hidden inside Photo Mode) */}
+      {mode === 'playing' && modal !== 'photo' && hud && mapGeo && (
         <Hud
           hud={hud}
           roads2D={mapGeo.roads2D}
           riverBands={mapGeo.riverBands}
+          gitSync={gitSync}
+          onSyncGitHub={handleSyncGitHub}
           onOpenGarage={openGarage}
           onOpenMap={openMap}
           onOpenPause={openPause}
+          onOpenPhoto={openPhoto}
           onToggleMute={handleToggleMute}
           onCancelMission={handleCancelMission}
           onToggleOnFoot={handleToggleOnFoot}
           onToggleCamera={handleToggleCamera}
           onReloadWeapon={handleReloadWeapon}
+        />
+      )}
+
+      {/* Cinematic Photo Mode Overlay */}
+      {mode === 'playing' && modal === 'photo' && (
+        <PhotoModeOverlay
+          settings={photoSettings}
+          isSoftwareGl={isSoftwareGl}
+          onChange={handlePhotoSettingsChange}
+          onAutoFocus={handleAutoFocus}
+          onResetCamera={handleResetPhotoCamera}
+          onZoom={handlePhotoZoom}
+          onCapture={handleCapturePhoto}
+          onExit={closePhoto}
         />
       )}
 
@@ -252,7 +345,7 @@ export default function App() {
         />
       )}
 
-      {/* 6-Sector World Maps, Google Satellite Survey & Fast Travel */}
+      {/* 6-Sector Standalone World Atlas & Fast Travel */}
       {mode === 'playing' && modal === 'map' && hud && mapGeo && (
         <CalgaryMapModal
           hud={hud}
@@ -264,9 +357,14 @@ export default function App() {
         />
       )}
 
-      {/* Pause Overlay */}
+      {/* Pause Overlay & Standalone Save Backup */}
       {mode === 'playing' && modal === 'pause' && (
-        <PauseModal save={save} onResume={closeModal} onResetSave={handleResetSave} />
+        <PauseModal
+          save={save}
+          onResume={closeModal}
+          onResetSave={handleResetSave}
+          onImportSave={handleImportSave}
+        />
       )}
     </div>
   );

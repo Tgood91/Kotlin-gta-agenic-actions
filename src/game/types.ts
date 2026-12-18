@@ -60,9 +60,34 @@ export type UpgradeKey = 'engine' | 'tires' | 'nitro' | 'armor' | 'weapon';
 
 export type GameMode = 'title' | 'playing';
 
-export type ModalType = 'none' | 'garage' | 'map' | 'pause';
+export type ModalType = 'none' | 'garage' | 'map' | 'pause' | 'photo';
 
 export type GarageTab = 'vehicles' | 'upgrades' | 'weapons' | 'jobs' | 'ops' | 'marketplace';
+
+export type PhotoFilterId =
+  | 'none'
+  | 'cinematic'
+  | 'chinook_gold'
+  | 'alpine_noir'
+  | 'vintage_film'
+  | 'cyber_403'
+  | 'warm_sepia'
+  | 'frost_blue';
+
+export interface PhotoSettings {
+  filter: PhotoFilterId;
+  dofEnabled: boolean;
+  focusDistance: number; // meters
+  aperture: number; // 0..100 blur strength
+  fov: number; // 18..75 deg
+  exposure: number; // 0.6..1.5
+  vignette: number; // 0..100
+  grain: number; // 0..60
+  letterbox: boolean;
+  showGrid: boolean;
+  frozen: boolean;
+  showUi: boolean;
+}
 
 export interface VehicleSpec {
   id: VehicleId;

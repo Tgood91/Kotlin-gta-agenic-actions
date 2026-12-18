@@ -180,14 +180,18 @@ export function createVehicleRig(
     metalness: 0.42,
   });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x242a30,
-    roughness: 0.72,
-    metalness: 0.25,
+    map: textures.carbonFiber,
+    bumpMap: textures.carbonFiberBump,
+    bumpScale: 0.05,
+    color: 0x9aa4ad,
+    roughness: 0.42,
+    metalness: 0.48,
   });
   const chromeMat = new THREE.MeshStandardMaterial({
-    color: 0xd8dfe6,
-    roughness: 0.2,
-    metalness: 0.88,
+    map: textures.brushedSteel,
+    color: 0xe6ecf2,
+    roughness: 0.22,
+    metalness: 0.86,
   });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x203547,
@@ -601,9 +605,23 @@ export function createCozyCabin(
 ): THREE.Group {
   const g = new THREE.Group();
 
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6f7478, roughness: 0.92, metalness: 0.04 });
+  const stoneMat = new THREE.MeshStandardMaterial({
+    map: textures.concreteSidewalk,
+    bumpMap: textures.concreteBump,
+    bumpScale: 0.09,
+    color: 0x9ea5aa,
+    roughness: 0.92,
+    metalness: 0.04,
+  });
   const timberMat = new THREE.MeshStandardMaterial({ map: textures.timberWall, roughness: 0.84, metalness: 0.04 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: roofColorHex, roughness: 0.72, metalness: 0.08 });
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: textures.slateRoof,
+    bumpMap: textures.slateRoofBump,
+    bumpScale: 0.14,
+    color: roofColorHex,
+    roughness: 0.74,
+    metalness: 0.08,
+  });
   const snowMat = new THREE.MeshStandardMaterial({ color: 0xedf2f6, roughness: 0.88, metalness: 0.02 });
   const windowMat = new THREE.MeshStandardMaterial({
     color: 0xffd584,
@@ -1813,12 +1831,17 @@ export function createOnFootPlayerRig(
     metalness: 0.06,
   });
   const jeansMat = new THREE.MeshStandardMaterial({
-    map: textures.tacticalTextile,
-    color: 0x354d63,
+    map: textures.darkDenim,
+    color: 0xd0dced,
     roughness: 0.88,
     metalness: 0.04,
   });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x241d19, roughness: 0.82, metalness: 0.08 });
+  const bootMat = new THREE.MeshStandardMaterial({
+    map: textures.stitchedLeather,
+    color: 0x3b2d24,
+    roughness: 0.64,
+    metalness: 0.1,
+  });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xe3b896, roughness: 0.68, metalness: 0.02 });
   const beanieMat = new THREE.MeshStandardMaterial({
     map: textures.tacticalTextile,
@@ -1827,10 +1850,12 @@ export function createOnFootPlayerRig(
     metalness: 0.05,
   });
   const teflonMat = new THREE.MeshStandardMaterial({
-    map: textures.tacticalTextile,
-    color: 0x3a4654,
-    roughness: 0.44,
-    metalness: 0.48,
+    map: textures.carbonFiber,
+    bumpMap: textures.carbonFiberBump,
+    bumpScale: 0.06,
+    color: 0xbecad6,
+    roughness: 0.36,
+    metalness: 0.56,
   });
   const teflonTrimMat = new THREE.MeshStandardMaterial({ color: 0xe89b3c, roughness: 0.4, metalness: 0.45 });
 
@@ -1951,9 +1976,23 @@ export function createSuburbanHouse(
   scale = 1,
 ): THREE.Group {
   const g = new THREE.Group();
-  const foundationMat = new THREE.MeshStandardMaterial({ color: 0x6b7278, roughness: 0.9, metalness: 0.04 });
+  const foundationMat = new THREE.MeshStandardMaterial({
+    map: textures.concreteSidewalk,
+    bumpMap: textures.concreteBump,
+    bumpScale: 0.08,
+    color: 0x9aa0a4,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
   const wallMat = new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.78, metalness: 0.04 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: roofHex, roughness: 0.7, metalness: 0.1 });
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: textures.slateRoof,
+    bumpMap: textures.slateRoofBump,
+    bumpScale: 0.14,
+    color: roofHex === 0x3b4854 ? 0xb4bec7 : roofHex,
+    roughness: 0.74,
+    metalness: 0.08,
+  });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xf0ede6, roughness: 0.65, metalness: 0.05 });
   const garageDoorMat = new THREE.MeshStandardMaterial({ map: textures.timberWall, color: 0xc2b8a8, roughness: 0.75 });
   const windowMat = new THREE.MeshStandardMaterial({
@@ -2043,8 +2082,21 @@ export function createTownhouseRow(
   paletteHexes: [number, number, number] = [0xa85542, 0x5c7285, 0xc7a77b],
 ): THREE.Group {
   const g = new THREE.Group();
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x2e353d, roughness: 0.72, metalness: 0.14 });
-  const stoopMat = new THREE.MeshStandardMaterial({ color: 0x7e858c, roughness: 0.88 });
+  const trimMat = new THREE.MeshStandardMaterial({
+    map: textures.brushedSteel,
+    bumpMap: textures.brushedSteelBump,
+    bumpScale: 0.08,
+    color: 0x5c6670,
+    roughness: 0.52,
+    metalness: 0.52,
+  });
+  const stoopMat = new THREE.MeshStandardMaterial({
+    map: textures.concreteSidewalk,
+    bumpMap: textures.concreteBump,
+    bumpScale: 0.09,
+    color: 0xb2b8bd,
+    roughness: 0.88,
+  });
   const doorMat = new THREE.MeshStandardMaterial({ map: textures.timberWall, roughness: 0.8 });
   const windowMat = new THREE.MeshStandardMaterial({
     color: 0xffd584,
@@ -2059,6 +2111,8 @@ export function createTownhouseRow(
     const h = heights[i];
     const facadeMat = new THREE.MeshStandardMaterial({
       map: textures.brickFacade,
+      bumpMap: textures.brickBump,
+      bumpScale: 0.14,
       color: paletteHexes[i],
       roughness: 0.82,
       metalness: 0.05,
@@ -2109,9 +2163,18 @@ export function createCityCornerBlock(
   textures?: ProceduralTextureSet,
 ): THREE.Group {
   const g = new THREE.Group();
-  const baseMat = new THREE.MeshStandardMaterial({ color: 0x333c45, roughness: 0.72, metalness: 0.18 });
+  const baseMat = new THREE.MeshStandardMaterial({
+    map: textures?.brushedSteel,
+    bumpMap: textures?.brushedSteelBump,
+    bumpScale: 0.07,
+    color: textures ? 0x626c75 : 0x333c45,
+    roughness: 0.48,
+    metalness: 0.56,
+  });
   const brickMat = new THREE.MeshStandardMaterial({
     map: textures?.brickFacade,
+    bumpMap: textures?.brickBump,
+    bumpScale: 0.14,
     color: textures ? 0xd9c7be : brickHex,
     roughness: 0.84,
     metalness: 0.05,
@@ -2183,8 +2246,20 @@ export function createCityCornerBlock(
 
 export function createGasStationDepot(textures: ProceduralTextureSet): THREE.Group {
   const g = new THREE.Group();
-  const storeMat = new THREE.MeshStandardMaterial({ color: 0x3b444d, roughness: 0.74, metalness: 0.16 });
-  const canopyMat = new THREE.MeshStandardMaterial({ color: 0xe6ebef, roughness: 0.48, metalness: 0.18 });
+  const storeMat = new THREE.MeshStandardMaterial({
+    map: textures.brushedSteel,
+    bumpMap: textures.brushedSteelBump,
+    bumpScale: 0.08,
+    color: 0x6d7782,
+    roughness: 0.5,
+    metalness: 0.52,
+  });
+  const canopyMat = new THREE.MeshStandardMaterial({
+    map: textures.brushedSteel,
+    color: 0xe6ebef,
+    roughness: 0.42,
+    metalness: 0.35,
+  });
   const amberMat = new THREE.MeshStandardMaterial({
     color: 0xe89b3c,
     emissive: 0xc97316,

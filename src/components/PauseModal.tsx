@@ -1,14 +1,48 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { Download, Upload } from 'lucide-react';
 import { SaveData } from '../game/types';
 
 interface PauseModalProps {
   save: SaveData;
   onResume: () => void;
   onResetSave: () => void;
+  onImportSave: (rawJson: string) => boolean;
 }
 
-export const PauseModal: React.FC<PauseModalProps> = ({ save, onResume, onResetSave }) => {
+export const PauseModal: React.FC<PauseModalProps> = ({
+  save,
+  onResume,
+  onResetSave,
+  onImportSave,
+}) => {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleExportSave = () => {
+    const blob = new Blob([JSON.stringify(save, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'chinook-drift-save.json';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setImportStatus('Exported chinook-drift-save.json');
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const ok = onImportSave(String(reader.result ?? ''));
+      setImportStatus(ok ? 'Save file loaded cleanly.' : 'Invalid save file format.');
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
 
   return (
     <div
@@ -64,8 +98,12 @@ export const PauseModal: React.FC<PauseModalProps> = ({ save, onResume, onResetS
             <span className="font-mono-num text-white">G (or E in Bay)</span>
           </div>
           <div className="flex justify-between">
-            <span>World Maps &amp; Google Satellite</span>
+            <span>Standalone World Atlas &amp; Radar</span>
             <span className="font-mono-num text-white">M</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Cinematic Photo Mode</span>
+            <span className="font-mono-num text-white">P</span>
           </div>
         </div>
 
@@ -77,6 +115,39 @@ export const PauseModal: React.FC<PauseModalProps> = ({ save, onResume, onResetS
           >
             Resume Game
           </button>
+
+          {/* Standalone Local Save Export / Import */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleExportSave}
+              className="py-2 px-3 rounded-lg bg-white/8 hover:bg-white/14 text-[#d5dee4] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 text-[#7cc6e8]" />
+              <span>Export Save</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="py-2 px-3 rounded-lg bg-white/8 hover:bg-white/14 text-[#d5dee4] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5 text-[#e89b3c]" />
+              <span>Import Save</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+          </div>
+
+          {importStatus && (
+            <div className="text-[11px] text-center text-[#9cb0be] font-mono-num">
+              {importStatus}
+            </div>
+          )}
 
           {!confirmReset ? (
             <button

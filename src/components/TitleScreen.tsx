@@ -82,7 +82,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, onStart }) => {
           className="px-5 py-2.5 rounded-lg border border-white/10 text-xs text-[#d5dde3] tracking-wide font-mono-num"
           style={{ backgroundColor: 'rgba(15, 21, 26, 0.84)' }}
         >
-          WASD Drive/Walk · Space Drift · V Exit/Jack Car · C Chase/Iso Cam · F/Click Fire · R Reload · G Garage · M Satellite Maps
+          WASD Drive/Walk · Space Drift · V Exit/Jack Car · C Chase/Iso Cam · F/Click Fire · R Reload · P Photo · G Garage · M Atlas
         </div>
       </div>
     </div>

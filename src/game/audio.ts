@@ -244,6 +244,27 @@ export class AlpineAudioSynth {
     });
   }
 
+  public playCameraShutter(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Crisp two-stage mechanical DSLR shutter click
+    [0, 0.055].forEach((offset, idx) => {
+      if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(idx === 0 ? 2200 : 1450, now + offset);
+      filter.Q.value = 1.6;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(idx === 0 ? 0.24 : 0.16, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.042);
+      src.connect(filter).connect(gain).connect(this.masterGain);
+      src.start(now + offset);
+      src.stop(now + offset + 0.048);
+    });
+  }
+
   public playExplosion(heavy = false): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const now = this.ctx.currentTime;

@@ -1,23 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  Camera,
-  Car,
-  ChevronDown,
-  ChevronUp,
-  Crosshair,
-  Footprints,
-  Map as MapIcon,
-  Pause,
-  RotateCw,
-  Shield,
-  ShoppingBag,
-  Star,
-  Volume2,
-  VolumeX,
-  Wrench,
-  X,
-} from 'lucide-react';
 import { getMapInfo, getWeaponSpec } from '../game/catalog';
+import { GitHubSyncReport } from '../game/githubSync';
 import { RoadSegment2D } from '../game/maps';
 import { getOnFootWeaponSpec } from '../game/onFootWeapons';
 import { GarageTab, HudSnapshot } from '../game/types';
@@ -26,9 +9,12 @@ interface HudProps {
   hud: HudSnapshot;
   roads2D: RoadSegment2D[];
   riverBands: Array<{ z: number; halfWidth: number; bridgeXs: number[] }>;
+  gitSync: GitHubSyncReport;
+  onSyncGitHub: () => void;
   onOpenGarage: (tab: GarageTab) => void;
   onOpenMap: () => void;
   onOpenPause: () => void;
+  onOpenPhoto: () => void;
   onToggleMute: () => void;
   onCancelMission: () => void;
   onToggleOnFoot: () => void;
@@ -40,22 +26,47 @@ export const Hud: React.FC<HudProps> = ({
   hud,
   roads2D,
   riverBands,
+  gitSync,
+  onSyncGitHub,
   onOpenGarage,
   onOpenMap,
   onOpenPause,
+  onOpenPhoto,
   onToggleMute,
   onCancelMission,
   onToggleOnFoot,
   onToggleCamera,
   onReloadWeapon,
 }) => {
-  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [coverageOpen, setCoverageOpen] = useState(false);
+  const [clockText, setClockText] = useState(() =>
+    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  );
+  // Zoomable & draggable mini-map state
+  const [mapZoom, setMapZoom] = useState<number>(1);
+  const [mapOffset, setMapOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragMapRef = useRef<{ active: boolean; sx: number; sy: number; ox: number; oy: number }>({
+    active: false,
+    sx: 0,
+    sy: 0,
+    ox: 0,
+    oy: 0,
+  });
+
   const miniMapRef = useRef<HTMLCanvasElement | null>(null);
   const mapInfo = getMapInfo(hud.mapId);
   const vehicleWeapon = getWeaponSpec(hud.equippedWeapon);
   const onFootWeapon = getOnFootWeaponSpec(hud.equippedOnFootWeapon);
 
-  // Draw crisp 2D live mini-map radar
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setClockText(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    }, 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Draw crisp zoomable 2D live mini-map radar centered around player when zoomed
   useEffect(() => {
     const canvas = miniMapRef.current;
     if (!canvas) return;
@@ -64,29 +75,29 @@ export const Hud: React.FC<HudProps> = ({
 
     const w = canvas.width;
     const h = canvas.height;
-    const scale = (w * 0.45) / Math.max(100, hud.worldRadius);
-    const toX = (wx: number) => w / 2 + wx * scale;
-    const toY = (wz: number) => h / 2 + wz * scale;
+    const baseScale = (w * 0.45) / Math.max(100, hud.worldRadius);
+    const scale = baseScale * mapZoom;
+    const centerX = mapZoom > 1.05 ? hud.playerX : 0;
+    const centerZ = mapZoom > 1.05 ? hud.playerZ : 0;
+    const toX = (wx: number) => w / 2 + (wx - centerX) * scale;
+    const toY = (wz: number) => h / 2 + (wz - centerZ) * scale;
 
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#18222a';
+    ctx.fillStyle = '#141d24';
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle boundary circle
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(w / 2, h / 2, hud.worldRadius * scale, 0, Math.PI * 2);
+    ctx.arc(toX(0), toY(0), hud.worldRadius * scale, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Water bands
     ctx.fillStyle = 'rgba(72, 152, 184, 0.55)';
     for (const band of riverBands) {
       ctx.fillRect(0, toY(band.z - band.halfWidth), w, band.halfWidth * 2 * scale);
     }
 
-    // Road network
-    ctx.fillStyle = 'rgba(216, 224, 232, 0.34)';
+    ctx.fillStyle = 'rgba(216, 224, 232, 0.36)';
     for (const r of roads2D) {
       ctx.save();
       ctx.translate(toX(r.x), toY(r.z));
@@ -95,27 +106,25 @@ export const Hud: React.FC<HudProps> = ({
       ctx.restore();
     }
 
-    // Entities (garage, objectives, enemies, boss)
     for (const ent of hud.entities) {
       const ex = toX(ent.x);
       const ey = toY(ent.z);
       if (ent.kind === 'garage') {
         ctx.fillStyle = '#5ec8f2';
-        ctx.fillRect(ex - 3.5, ey - 3.5, 7, 7);
+        ctx.fillRect(ex - 3, ey - 3, 6, 6);
       } else if (ent.kind === 'objective') {
         ctx.fillStyle = '#f5b041';
         ctx.beginPath();
-        ctx.arc(ex, ey, 4.2, 0, Math.PI * 2);
+        ctx.arc(ex, ey, 3.8, 0, Math.PI * 2);
         ctx.fill();
       } else if (ent.kind === 'enemy' || ent.kind === 'boss') {
         ctx.fillStyle = ent.kind === 'boss' ? '#ff3b30' : '#ef6c57';
         ctx.beginPath();
-        ctx.arc(ex, ey, ent.kind === 'boss' ? 5.2 : 3.5, 0, Math.PI * 2);
+        ctx.arc(ex, ey, ent.kind === 'boss' ? 4.8 : 3.2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // Player chevron
     const px = toX(hud.playerX);
     const py = toY(hud.playerZ);
     ctx.save();
@@ -123,20 +132,52 @@ export const Hud: React.FC<HudProps> = ({
     ctx.rotate(-hud.playerHeading);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.lineTo(4.2, 5);
-    ctx.lineTo(0, 2.5);
-    ctx.lineTo(-4.2, 5);
+    ctx.moveTo(0, -5.5);
+    ctx.lineTo(3.8, 4.5);
+    ctx.lineTo(0, 2);
+    ctx.lineTo(-3.8, 4.5);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
-  }, [hud, roads2D, riverBands]);
+  }, [hud, roads2D, riverBands, mapZoom]);
 
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
   const showDriftCard = hud.driftScore > 0 && !hud.isOnFoot;
 
+  const onMapDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragMapRef.current = {
+      active: true,
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: mapOffset.x,
+      oy: mapOffset.y,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const onMapDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragMapRef.current.active) return;
+    const nx = dragMapRef.current.ox + (e.clientX - dragMapRef.current.sx);
+    const ny = dragMapRef.current.oy + (e.clientY - dragMapRef.current.sy);
+    setMapOffset({
+      x: Math.max(-220, Math.min(16, nx)),
+      y: Math.max(0, Math.min(240, ny)),
+    });
+  };
+
+  const onMapDragEnd = () => {
+    dragMapRef.current.active = false;
+  };
+
+  const syncDot =
+    gitSync.state === 'syncing'
+      ? '⏳'
+      : gitSync.state === 'synced'
+        ? '🟢'
+        : '🟡';
+
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 md:p-5">
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between overflow-hidden">
       {/* GTA WASTED OVERLAY */}
       {hud.isWrecked && (
         <div className="fixed inset-0 z-20 pointer-events-none flex items-center justify-center">
@@ -154,353 +195,465 @@ export const Hud: React.FC<HudProps> = ({
         </div>
       )}
 
-      {/* TOP PERIMETER BAR */}
-      <div className="flex items-start justify-between gap-4">
-        {/* Top-Left: Silver, Rep, Health/Hull & Active Sector */}
-        <div className="flex flex-col gap-2">
-          <div
-            className="px-4 py-2.5 rounded-lg border border-white/10 pointer-events-auto"
-            style={{ backgroundColor: 'rgba(15, 21, 26, 0.88)' }}
+      {/* TOP SLIM PHONE STATUS BAR (CHECKABLE WHILE DRIVING, NEVER PAUSES) */}
+      <div className="flex flex-col items-center w-full px-2 pt-2 gap-1.5">
+        <div
+          className="pointer-events-auto w-full max-w-[680px] px-3 py-1.5 rounded-xl border border-white/14 flex items-center justify-between gap-2 text-[11px] font-mono-num"
+          style={{ backgroundColor: 'rgba(13, 18, 23, 0.90)' }}
+        >
+          {/* Left: 403 Brand + Silver + Rep */}
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-display font-extrabold text-[#f6f3ed] tracking-tight whitespace-nowrap">
+              403·YYC
+            </span>
+            <span className="text-[#dce4eb] font-bold whitespace-nowrap">
+              {hud.cash.toLocaleString()} <span className="text-[#e89b3c]">Silver</span>
+            </span>
+            <span className="hidden sm:inline text-white/25">|</span>
+            <span className="hidden sm:inline text-[#c2d2de] whitespace-nowrap">{hud.rep} Rep</span>
+          </div>
+
+          {/* Center: Pull-Down Coverage Pill */}
+          <button
+            type="button"
+            onClick={() => setCoverageOpen((o) => !o)}
+            className="px-2 py-0.5 rounded bg-white/8 hover:bg-white/16 text-[#f3efe8] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            title="Toggle Coverage Snapshot while driving"
           >
-            <div className="flex items-center gap-3 text-sm font-mono-num">
-              <span className="text-[#dce4eb] font-bold">
-                {hud.cash.toLocaleString()} <span className="text-[#f0b254]">Silver</span>
-              </span>
-              <span className="text-white/25" aria-hidden="true">·</span>
-              <span className="text-[#c6d6e2] font-semibold">{hud.rep} Rep</span>
-              <span className="text-white/25" aria-hidden="true">·</span>
-              <span className="text-xs text-[#9cb0be] font-sans font-medium">{mapInfo.name}</span>
-            </div>
-            {/* Health / Hull bar + Teflon Vest status */}
-            <div className="mt-2 flex items-center gap-2.5 flex-wrap">
-              <span className="text-[11px] text-[#9cb0be] w-8">
-                {hud.isOnFoot ? 'HP' : 'Hull'}
-              </span>
-              <div className="w-36 h-1.5 rounded-sm bg-white/10 overflow-hidden">
+            {coverageOpen ? '▲' : '▼'} 577/601
+          </button>
+
+          {/* Right: Health Mini-Bar + Clock + Sync Icon */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1">
+              <div className="w-10 sm:w-14 h-1.5 rounded-sm bg-white/12 overflow-hidden">
                 <div
-                  className="h-full transition-transform duration-100 origin-left"
+                  className="h-full"
                   style={{
                     width: `${hpPct}%`,
                     backgroundColor: hpPct > 35 ? '#4ea876' : '#e05344',
                   }}
                 />
               </div>
-              <span className="text-[11px] font-mono-num text-[#d7e0e6]">
-                {hud.hp}/{hud.maxHp}
+              {hud.hasTeflonArmour && <span title="Teflon Armour -32% DMG">🛡</span>}
+            </div>
+            <span className="hidden sm:inline text-[#9eb2bf]">{clockText}</span>
+            <button
+              type="button"
+              onClick={onSyncGitHub}
+              title={`GitHub Sync: ${gitSync.message}`}
+              className="cursor-pointer leading-none text-xs"
+            >
+              {syncDot}
+            </button>
+          </div>
+        </div>
+
+        {/* SLIM COVERAGE PULL-DOWN DRAWER (DOES NOT BLOCK DRIVING) */}
+        {coverageOpen && (
+          <div
+            className="pointer-events-auto w-full max-w-[680px] px-3.5 py-2.5 rounded-xl border border-white/14 text-[11px] font-mono-num text-[#d5dee4] space-y-1"
+            style={{ backgroundColor: 'rgba(13, 18, 23, 0.94)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[#f0b254] font-bold">
+                Coverage Truth: 577/601 (96.0%)
               </span>
-              {hud.hasTeflonArmour && (
-                <span className="flex items-center gap-1 text-[11px] font-mono-num text-[#7cc6e8] pl-1">
-                  <Shield className="w-3 h-3" />
-                  <span>Teflon -32%</span>
-                </span>
-              )}
+              <span className="text-[#9cb0be]">{mapInfo.name}</span>
             </div>
-          </div>
-
-          {/* Active Job or Tactical Op Tracker */}
-          {hud.activeMission && (
-            <div
-              className="px-4 py-2.5 rounded-lg border border-white/12 max-w-xs pointer-events-auto"
-              style={{ backgroundColor: 'rgba(15, 21, 26, 0.9)' }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#f0b254]">
-                  {hud.activeMission.kind === 'op' ? 'Tactical Op' : 'Active Job'} · {hud.activeMission.title}
-                </span>
-                <button
-                  type="button"
-                  onClick={onCancelMission}
-                  title="Cancel contract"
-                  className="text-[#9cb0be] hover:text-white transition-colors cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="mt-1 flex items-center justify-between text-xs text-[#d6dfe5]">
-                <span>{hud.activeMission.objective}</span>
-                <span className="font-mono-num font-bold text-white ml-2">
-                  {hud.activeMission.progress.toLocaleString()}/{hud.activeMission.target.toLocaleString()}
-                </span>
-              </div>
-              {hud.activeMission.timeRemaining !== null && (
-                <div className="mt-1 text-[11px] font-mono-num text-[#d9b682]">
-                  Time Left: {hud.activeMission.timeRemaining}s
-                </div>
-              )}
+            <div className="text-[#c2d1dc] leading-relaxed">
+              Calgary 242/253 (SW 70/70 · NW 56/57 · NE 54/60 · SE 62/66) · Canada 17/24 · GP→NS 7/9 legs
             </div>
-          )}
-
-          {/* Contextual GTA Vehicle / Garage Prompts */}
-          {hud.isOnFoot && hud.nearVehicle && (
-            <button
-              type="button"
-              onClick={onToggleOnFoot}
-              className="self-start px-3.5 py-2 rounded-lg bg-[#5ec8f2] hover:bg-[#7bd5f7] text-[#11171c] text-xs font-bold pointer-events-auto cursor-pointer transition-colors"
-            >
-              Press V / E — Enter Your Vehicle
-            </button>
-          )}
-          {hud.isOnFoot && !hud.nearVehicle && hud.nearStealableCar && (
-            <button
-              type="button"
-              onClick={onToggleOnFoot}
-              className="self-start px-3.5 py-2 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] text-xs font-bold pointer-events-auto cursor-pointer transition-colors"
-            >
-              Press V / E — Commandeer Street Car
-            </button>
-          )}
-          {hud.nearGarage && (
-            <button
-              type="button"
-              onClick={() => onOpenGarage('vehicles')}
-              className="self-start px-3.5 py-2 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] text-xs font-bold pointer-events-auto cursor-pointer transition-colors"
-            >
-              Inside Garage Bay — Press E / G (Pay &apos;n&apos; Spray + Shop)
-            </button>
-          )}
-        </div>
-
-        {/* Top-Center: Drift Combo Meter & Notifications */}
-        <div className="flex flex-col items-center gap-2">
-          {showDriftCard && (
-            <div
-              className="px-5 py-2.5 rounded-lg border border-[#e89b3c]/50 text-center"
-              style={{ backgroundColor: 'rgba(15, 21, 26, 0.9)' }}
-            >
-              <div className="flex items-baseline justify-center gap-2.5 font-mono-num">
-                <span className="text-xl font-bold text-[#f5b041]">
-                  +{Math.round(hud.driftScore * hud.driftMultiplier).toLocaleString()}
-                </span>
-                <span className="text-sm font-bold text-white">x{hud.driftMultiplier}</span>
-              </div>
-              <div className="text-[11px] font-mono-num text-[#c6d3dc] mt-0.5">
-                {hud.driftAngleDeg}° Slip · {hud.driftDurationSec.toFixed(1)}s Drift
-              </div>
-              <div className="mt-1.5 w-40 h-1 bg-white/12 rounded-sm overflow-hidden">
-                <div
-                  className="h-full bg-[#e89b3c]"
-                  style={{ width: `${Math.round(hud.driftTimerRatio * 100)}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {hud.toast && (
-            <div
-              key={hud.toast.id}
-              className="px-4 py-2 rounded-lg border text-xs font-medium text-[#f4f1eb]"
-              style={{
-                backgroundColor: 'rgba(15, 21, 26, 0.92)',
-                borderColor:
-                  hud.toast.tone === 'cash'
-                    ? 'rgba(232, 155, 60, 0.55)'
-                    : hud.toast.tone === 'warn'
-                      ? 'rgba(224, 83, 68, 0.55)'
-                      : hud.toast.tone === 'op'
-                        ? 'rgba(94, 200, 242, 0.55)'
-                        : 'rgba(255, 255, 255, 0.16)',
-              }}
-            >
-              {hud.toast.text}
-            </div>
-          )}
-        </div>
-
-        {/* Top-Right: Compact Live Sector Mini-Map + GTA 5-Star Wanted Level */}
-        <div className="flex flex-col items-end gap-2">
-          <div
-            className="p-2 rounded-lg border border-white/12 pointer-events-auto cursor-pointer"
-            style={{ backgroundColor: 'rgba(15, 21, 26, 0.88)' }}
-            onClick={onOpenMap}
-            title="Open Full World Map & Satellite Survey (M)"
-          >
-            <canvas ref={miniMapRef} width={124} height={124} className="rounded block" />
-            <div className="mt-1 flex items-center justify-between text-[10px] text-[#9fb2bf] px-0.5">
-              <span className="truncate max-w-[82px]">{mapInfo.name}</span>
-              <span className="font-mono-num text-[#e89b3c]">[M]</span>
-            </div>
-          </div>
-
-          {hud.wantedLevel > 0 && (
-            <div
-              className="px-3 py-1.5 rounded-lg border border-[#e05344]/55 flex items-center gap-1"
-              style={{ backgroundColor: 'rgba(15, 21, 26, 0.92)' }}
-              aria-label={`Wanted level ${hud.wantedLevel} of 5`}
-            >
-              {[1, 2, 3, 4, 5].map((starIdx) => (
-                <Star
-                  key={starIdx}
-                  className={`w-4 h-4 ${
-                    starIdx <= hud.wantedLevel
-                      ? 'text-[#f5b041] fill-[#f5b041]'
-                      : 'text-white/20'
-                  }`}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* BOTTOM UNIFIED COLLAPSIBLE CONTROL & TELEMETRY DOCK */}
-      <div className="flex flex-col items-center">
-        <button
-          type="button"
-          onClick={() => setDockCollapsed((c) => !c)}
-          className="pointer-events-auto mb-1 px-3 py-1 rounded-t-md border border-b-0 border-white/12 text-[11px] text-[#c7d4dd] hover:text-white flex items-center gap-1 cursor-pointer"
-          style={{ backgroundColor: 'rgba(15, 21, 26, 0.86)' }}
-        >
-          {dockCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          <span>{dockCollapsed ? 'Show Controls' : 'Hide Controls'}</span>
-        </button>
-
-        {!dockCollapsed && (
-          <div
-            className="pointer-events-auto w-full max-w-[1040px] px-4 py-2.5 rounded-xl border border-white/12 flex flex-wrap items-center justify-between gap-3"
-            style={{ backgroundColor: 'rgba(15, 21, 26, 0.90)' }}
-          >
-            {/* Left Telemetry: On-Foot Loadout OR Vehicle Speedometer + Mounted Turret */}
-            {hud.isOnFoot ? (
-              <div className="flex items-center gap-3.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#7cc6e8]">
-                  <Footprints className="w-4 h-4" />
-                  <span>On Foot</span>
-                </div>
-
-                <div className="flex flex-col gap-0.5 border-l border-white/10 pl-3.5">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f3efe8]">
-                    <Crosshair className="w-3.5 h-3.5 text-[#e89b3c]" />
-                    <span className="whitespace-nowrap">{onFootWeapon.name}</span>
-                  </div>
-                  <div className="text-[11px] font-mono-num text-[#b8c6d0] flex items-center gap-2">
-                    <span>
-                      {hud.isReloading
-                        ? 'Reloading...'
-                        : `${hud.onFootAmmo} / ${hud.onFootMagSize} RDS`}
-                    </span>
-                    <span className="text-white/25">·</span>
-                    <span className="text-[#9cb0be]">1–7 Switch</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={onReloadWeapon}
-                  disabled={hud.isReloading || hud.onFootAmmo >= hud.onFootMagSize}
-                  className="px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 disabled:opacity-40 text-xs font-semibold text-[#e6edf2] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
-                >
-                  <RotateCw className="w-3.5 h-3.5 text-[#e89b3c]" />
-                  <span>Reload (R)</span>
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-4">
-                <div className="flex items-baseline gap-1 font-mono-num min-w-[74px]">
-                  <span className="text-2xl font-bold text-[#f6f3ed] leading-none">{hud.speedKmh}</span>
-                  <span className="text-[11px] text-[#95a8b5]">km/h</span>
-                </div>
-
-                <div className="flex flex-col gap-1 w-24">
-                  <div className="flex justify-between text-[10px] text-[#9eb1be] font-mono-num">
-                    <span>Nitro</span>
-                    <span>{hud.nitro}%</span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-sm bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full bg-[#e89b3c]"
-                      style={{ width: `${hud.nitro}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* Active Mounted Weapon */}
-                <div className="hidden sm:flex flex-col gap-1 border-l border-white/10 pl-3.5">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-[#e9eef2]">
-                    <Crosshair className="w-3.5 h-3.5 text-[#e89b3c]" />
-                    <span className="whitespace-nowrap">{vehicleWeapon.name}</span>
-                  </div>
-                  <div className="h-1 w-28 rounded-sm bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full"
-                      style={{
-                        width: `${Math.round(hud.weaponCooldownRatio * 100)}%`,
-                        backgroundColor: vehicleWeapon.color,
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Action Buttons (Exit/Enter Car, Chase/Iso Cam, Garage, Lua Market, Ops, Maps, Audio, Pause) */}
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10 text-[10px] text-[#9fb2bf]">
+              <span>
+                GitHub: {gitSync.message}
+                {gitSync.lastCheckedAt ? ` (${gitSync.lastCheckedAt})` : ''}
+              </span>
               <button
                 type="button"
-                onClick={onToggleOnFoot}
-                className="px-2.5 py-1.5 rounded-lg bg-[#5ec8f2]/18 hover:bg-[#5ec8f2]/28 border border-[#5ec8f2]/35 text-xs font-semibold text-[#cdeefb] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                onClick={onSyncGitHub}
+                className="text-[#e89b3c] font-semibold hover:underline cursor-pointer"
               >
-                {hud.isOnFoot ? <Car className="w-3.5 h-3.5" /> : <Footprints className="w-3.5 h-3.5" />}
-                <span>{hud.isOnFoot ? 'Enter (V)' : 'Exit Car (V)'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleCamera}
-                title="Switch between GTA 3D Chase Camera and Isometric Camera (C)"
-                className="px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-semibold text-[#f3efe8] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Camera className="w-3.5 h-3.5 text-[#e89b3c]" />
-                <span>{hud.cameraMode === 'chase' ? 'Chase (C)' : 'Iso (C)'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenGarage('weapons')}
-                className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-semibold text-[#f3efe8] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Wrench className="w-3.5 h-3.5 text-[#e89b3c]" />
-                <span>Garage</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenGarage('marketplace')}
-                className="px-3 py-1.5 rounded-lg bg-[#e89b3c]/20 hover:bg-[#e89b3c]/32 border border-[#e89b3c]/35 text-xs font-semibold text-[#f7ca86] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <ShoppingBag className="w-3.5 h-3.5 text-[#e89b3c]" />
-                <span>Lua Market</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenGarage('ops')}
-                className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-semibold text-[#f3efe8] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Jobs &amp; Ops
-              </button>
-              <button
-                type="button"
-                onClick={onOpenMap}
-                className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-semibold text-[#f3efe8] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <MapIcon className="w-3.5 h-3.5 text-[#7cc6e8]" />
-                <span>Maps</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleMute}
-                title={hud.muted ? 'Unmute Audio' : 'Mute Audio'}
-                className="p-2 rounded-lg bg-white/8 hover:bg-white/14 text-[#d8e0e6] hover:text-white transition-colors cursor-pointer"
-              >
-                {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={onOpenPause}
-                title="Pause (Esc)"
-                className="p-2 rounded-lg bg-white/8 hover:bg-white/14 text-[#d8e0e6] hover:text-white transition-colors cursor-pointer"
-              >
-                <Pause className="w-4 h-4" />
+                {gitSync.state === 'syncing' ? 'Syncing...' : 'Sync Now'}
               </button>
             </div>
           </div>
         )}
+
+        {/* SLIM PHONE NOTIFICATION TOAST */}
+        {hud.toast && (
+          <div
+            key={hud.toast.id}
+            className="px-3.5 py-1.5 rounded-lg border text-[11px] font-medium text-[#f4f1eb] max-w-[92vw] text-center"
+            style={{
+              backgroundColor: 'rgba(13, 18, 23, 0.92)',
+              borderColor:
+                hud.toast.tone === 'cash'
+                  ? 'rgba(232, 155, 60, 0.55)'
+                  : hud.toast.tone === 'warn'
+                    ? 'rgba(224, 83, 68, 0.55)'
+                    : hud.toast.tone === 'op'
+                      ? 'rgba(94, 200, 242, 0.55)'
+                      : 'rgba(255, 255, 255, 0.16)',
+            }}
+          >
+            {hud.toast.text}
+          </div>
+        )}
+
+        {/* ACTIVE DRIFT COMBO CHIP (COMPACT) */}
+        {showDriftCard && (
+          <div
+            className="px-4 py-1.5 rounded-lg border border-[#e89b3c]/60 text-center"
+            style={{ backgroundColor: 'rgba(13, 18, 23, 0.90)' }}
+          >
+            <div className="flex items-baseline justify-center gap-2 font-mono-num">
+              <span className="text-lg font-bold text-[#f5b041]">
+                +{Math.round(hud.driftScore * hud.driftMultiplier).toLocaleString()}
+              </span>
+              <span className="text-xs font-bold text-white">x{hud.driftMultiplier}</span>
+              <span className="text-[10px] text-[#c6d3dc]">{hud.driftAngleDeg}°</span>
+            </div>
+            <div className="mt-1 w-32 h-1 bg-white/12 rounded-sm overflow-hidden mx-auto">
+              <div
+                className="h-full bg-[#e89b3c]"
+                style={{ width: `${Math.round(hud.driftTimerRatio * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* DRAGGABLE & ZOOMABLE MINIMAP + WANTED STARS (TOP-RIGHT CORNER) */}
+      <div
+        className="fixed top-12 right-2.5 z-10 flex flex-col items-end gap-1.5 pointer-events-none"
+        style={{ transform: `translate(${mapOffset.x}px, ${mapOffset.y}px)` }}
+      >
+        <div
+          className="pointer-events-auto p-1.5 rounded-xl border border-white/14"
+          style={{ backgroundColor: 'rgba(13, 18, 23, 0.90)' }}
+        >
+          {/* Drag Handle + Zoom Buttons */}
+          <div
+            onPointerDown={onMapDragStart}
+            onPointerMove={onMapDragMove}
+            onPointerUp={onMapDragEnd}
+            onPointerCancel={onMapDragEnd}
+            className="flex items-center justify-between gap-1 px-0.5 pb-1 cursor-grab active:cursor-grabbing text-[10px] font-mono-num text-[#9fb2bf]"
+            title="Drag to move minimap"
+          >
+            <span className="truncate max-w-[54px]">{mapInfo.name.split(' ')[0]}</span>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMapZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))));
+                }}
+                className="px-1 rounded bg-white/8 hover:bg-white/16 text-white cursor-pointer"
+                title="Zoom Out Minimap"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMapZoom((z) => Math.min(2.5, Number((z + 0.5).toFixed(1))));
+                }}
+                className="px-1 rounded bg-white/8 hover:bg-white/16 text-white cursor-pointer"
+                title="Zoom In Minimap"
+              >
+                +
+              </button>
+            </div>
+          </div>
+
+          <canvas
+            ref={miniMapRef}
+            width={106}
+            height={106}
+            onClick={onOpenMap}
+            className="rounded-lg block cursor-pointer"
+            title="Tap to open World Atlas (M)"
+          />
+        </div>
+
+        {/* GTA 5-Star Wanted Level */}
+        {hud.wantedLevel > 0 && (
+          <div
+            className="px-2 py-1 rounded-lg border border-[#e05344]/60 text-xs tracking-wider"
+            style={{ backgroundColor: 'rgba(13, 18, 23, 0.92)' }}
+            aria-label={`Wanted level ${hud.wantedLevel} of 5`}
+          >
+            {[1, 2, 3, 4, 5].map((idx) => (
+              <span key={idx} className={idx <= hud.wantedLevel ? 'text-[#f5b041]' : 'text-white/20'}>
+                ★
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* CONTEXTUAL PROMPTS & ACTIVE MISSION (BOTTOM-LEFT, COMPACT) */}
+      <div className="fixed bottom-16 left-2.5 z-10 flex flex-col gap-1.5 max-w-[235px] pointer-events-none">
+        {hud.activeMission && (
+          <div
+            className="pointer-events-auto px-3 py-2 rounded-xl border border-white/12 text-[11px]"
+            style={{ backgroundColor: 'rgba(13, 18, 23, 0.90)' }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-[#f0b254] truncate">{hud.activeMission.title}</span>
+              <button
+                type="button"
+                onClick={onCancelMission}
+                className="text-[#9cb0be] hover:text-white cursor-pointer"
+                title="Cancel contract"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex items-center justify-between text-[#d6dfe5] mt-0.5 font-mono-num">
+              <span className="truncate mr-1">{hud.activeMission.objective}</span>
+              <span className="font-bold text-white shrink-0">
+                {hud.activeMission.progress}/{hud.activeMission.target}
+              </span>
+            </div>
+            {hud.activeMission.timeRemaining !== null && (
+              <div className="text-[10px] font-mono-num text-[#d9b682] mt-0.5">
+                ⏱ {hud.activeMission.timeRemaining}s
+              </div>
+            )}
+          </div>
+        )}
+
+        {hud.isOnFoot && hud.nearVehicle && (
+          <button
+            type="button"
+            onClick={onToggleOnFoot}
+            className="pointer-events-auto self-start px-3 py-1.5 rounded-lg bg-[#5ec8f2] text-[#11171c] text-xs font-bold cursor-pointer"
+          >
+            🚗 Enter Car [V]
+          </button>
+        )}
+        {hud.isOnFoot && !hud.nearVehicle && hud.nearStealableCar && (
+          <button
+            type="button"
+            onClick={onToggleOnFoot}
+            className="pointer-events-auto self-start px-3 py-1.5 rounded-lg bg-[#e89b3c] text-[#11171c] text-xs font-bold cursor-pointer"
+          >
+            🔑 Jack Car [V]
+          </button>
+        )}
+        {hud.nearGarage && (
+          <button
+            type="button"
+            onClick={() => onOpenGarage('vehicles')}
+            className="pointer-events-auto self-start px-3 py-1.5 rounded-lg bg-[#e89b3c] text-[#11171c] text-xs font-bold cursor-pointer"
+          >
+            🔧 Garage Bay [G/E]
+          </button>
+        )}
+      </div>
+
+      {/* BOTTOM PHONE BAR + SLIDE-UP 403 SMARTPHONE APP DRAWER */}
+      <div className="w-full px-2 pb-2 flex items-end justify-between gap-2">
+        {/* Bottom-Left Compact Telemetry Chip (Speed / Nitro OR On-Foot Ammo) */}
+        <div
+          className="pointer-events-auto px-3 py-2 rounded-xl border border-white/14 flex items-center gap-3"
+          style={{ backgroundColor: 'rgba(13, 18, 23, 0.90)' }}
+        >
+          {hud.isOnFoot ? (
+            <>
+              <div className="leading-tight">
+                <div className="text-xs font-bold text-[#f6f3ed] whitespace-nowrap">
+                  {onFootWeapon.name.split(' ')[0]}
+                </div>
+                <div className="text-[10px] font-mono-num text-[#9cb0be]">
+                  {hud.isReloading ? 'Reload...' : `${hud.onFootAmmo}/${hud.onFootMagSize} RDS`}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onReloadWeapon}
+                disabled={hud.isReloading || hud.onFootAmmo >= hud.onFootMagSize}
+                className="px-2 py-1 rounded bg-white/10 hover:bg-white/18 disabled:opacity-40 text-[11px] font-bold text-white cursor-pointer"
+              >
+                🔄 [R]
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-1 font-mono-num">
+                <span className="text-xl font-extrabold text-[#f6f3ed] leading-none">{hud.speedKmh}</span>
+                <span className="text-[10px] text-[#95a8b5]">km/h</span>
+              </div>
+              <div className="w-16 flex flex-col gap-0.5">
+                <div className="text-[9px] font-mono-num text-[#9eb1be] flex justify-between">
+                  <span>N2O</span>
+                  <span>{hud.nitro}%</span>
+                </div>
+                <div className="h-1.5 rounded-sm bg-white/12 overflow-hidden">
+                  <div className="h-full bg-[#e89b3c]" style={{ width: `${hud.nitro}%` }} />
+                </div>
+              </div>
+              <div className="hidden sm:block text-[10px] font-mono-num text-[#d5dee4] border-l border-white/10 pl-2.5 whitespace-nowrap">
+                {vehicleWeapon.name}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Bottom-Right: Compact 403 Smartphone Frame Launcher */}
+        <div className="flex flex-col items-end gap-1.5">
+          {phoneOpen && (
+            <div
+              className="pointer-events-auto w-[258px] max-w-[92vw] rounded-2xl border-2 border-white/18 p-2.5 space-y-2"
+              style={{ backgroundColor: 'rgba(13, 18, 23, 0.96)' }}
+            >
+              {/* Phone Notch / Header */}
+              <div className="flex items-center justify-between px-1 pb-1.5 border-b border-white/10 text-[11px] font-mono-num">
+                <span className="font-bold text-[#f6f3ed]">📱 403 Phone</span>
+                <span className="text-[#9cb0be]">{clockText} · 5G</span>
+              </div>
+
+              {/* 4x2 Smartphone App Icon Grid (Emojis per Calgary GTA style rule) */}
+              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={onToggleOnFoot}
+                  className="py-2 px-1 rounded-xl bg-white/8 hover:bg-white/16 text-[#f3efe8] flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <span className="text-base">{hud.isOnFoot ? '🚗' : '🚶'}</span>
+                  <span>{hud.isOnFoot ? 'Enter' : 'Exit'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleCamera}
+                  className="py-2 px-1 rounded-xl bg-white/8 hover:bg-white/16 text-[#f3efe8] flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <span className="text-base">🎥</span>
+                  <span>{hud.cameraMode === 'chase' ? 'Chase' : 'Iso'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhoneOpen(false);
+                    onOpenPhoto();
+                  }}
+                  className="py-2 px-1 rounded-xl bg-white/8 hover:bg-white/16 text-[#f3efe8] flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <span className="text-base">📷</span>
+                  <span>Photo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhoneOpen(false);
+                    onOpenGarage('weapons');
+                  }}
+                  className="py-2 px-1 rounded-xl bg-white/8 hover:bg-white/16 text-[#f3efe8] flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <span className="text-base">🔧</span>
+                  <span>Garage</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhoneOpen(false);
+                    onOpenGarage('marketplace');
+                  }}
+                  className="py-2 px-1 rounded-xl bg-[#e89b3c]/20 hover:bg-[#e89b3c]/32 border border-[#e89b3c]/40 text-[#f7ca86] flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <span className="text-base">🛒</span>
+                  <span>Market</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhoneOpen(false);
+                    onOpenGarage('ops');
+                  }}
+                  className="py-2 px-1 rounded-xl bg-white/8 hover:bg-white/16 text-[#f3efe8] flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <span className="text-base">📋</span>
+                  <span>Ops</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhoneOpen(false);
+                    onOpenMap();
+                  }}
+                  className="py-2 px-1 rounded-xl bg-white/8 hover:bg-white/16 text-[#f3efe8] flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <span className="text-base">🗺</span>
+                  <span>Maps</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onSyncGitHub}
+                  className="py-2 px-1 rounded-xl bg-white/8 hover:bg-white/16 text-[#f3efe8] flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <span className="text-base">{syncDot}</span>
+                  <span>{gitSync.state === 'syncing' ? 'Sync...' : 'Git Sync'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  className="py-2 px-1 rounded-xl bg-white/8 hover:bg-white/16 text-[#f3efe8] flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <span className="text-base">{hud.muted ? '🔇' : '🔊'}</span>
+                  <span>{hud.muted ? 'Muted' : 'Sound'}</span>
+                </button>
+              </div>
+
+              {/* Compact GitHub Sync Footnote */}
+              <div className="px-1.5 py-1.5 rounded-lg bg-white/5 text-[10px] font-mono-num text-[#a6b8c5] leading-snug">
+                <div className="truncate">{gitSync.message}</div>
+                <div className="text-[#8195a3]">
+                  {gitSync.vendorCount} vendors · {gitSync.vehicleCount} cars · {gitSync.firearmCount} guns
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPhoneOpen(false);
+                  onOpenPause();
+                }}
+                className="w-full py-1.5 rounded-lg bg-white/10 hover:bg-white/16 text-xs font-semibold text-white cursor-pointer"
+              >
+                ⏸ Pause &amp; Save Backup [Esc]
+              </button>
+            </div>
+          )}
+
+          {/* Slim Phone Toggle Pill */}
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenPhoto}
+              className="px-2.5 py-2 rounded-xl border border-white/14 text-xs font-bold text-[#f3efe8] hover:bg-[#1f2932] cursor-pointer"
+              style={{ backgroundColor: 'rgba(13, 18, 23, 0.90)' }}
+              title="Cinematic Photo Mode (P)"
+            >
+              📷
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhoneOpen((p) => !p)}
+              className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer whitespace-nowrap ${
+                phoneOpen
+                  ? 'bg-[#e89b3c] border-[#e89b3c] text-[#11171c]'
+                  : 'border-white/14 text-[#f3efe8] hover:bg-[#1f2932]'
+              }`}
+              style={!phoneOpen ? { backgroundColor: 'rgba(13, 18, 23, 0.92)' } : undefined}
+            >
+              {phoneOpen ? '📱 Close' : '📱 Phone'}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
