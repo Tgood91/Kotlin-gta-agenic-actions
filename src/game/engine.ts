@@ -1,0 +1,2680 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { AlpineAudioSynth } from './audio';
+import {
+  clearSaveData,
+  getMapInfo,
+  getUpgradeCost,
+  getVehicleSpec,
+  getWeaponSpec,
+  JOBS,
+  loadSaveData,
+  OPS,
+  persistSaveData,
+  UPGRADES,
+  VEHICLES,
+  WEAPONS,
+} from './catalog';
+import { LuaMarketItem } from './types';
+import { buildCalgaryMap, BuiltCalgaryMap } from './maps';
+import {
+  createBarricadeModel,
+  createEnemyModel,
+  createOnFootPlayerRig,
+  createTrafficCarModel,
+  createVehicleRig,
+  EnemyMeshBundle,
+  OnFootPlayerRig,
+  TrafficCarRig,
+  VehicleRig,
+} from './models';
+import { getOnFootWeaponSpec, ON_FOOT_WEAPONS, TEFLON_ARMOUR_SPEC } from './onFootWeapons';
+import { createProceduralTextures, ProceduralTextureSet } from './textures';
+import {
+  ActiveMissionSnapshot,
+  GameMode,
+  HudSnapshot,
+  JobSpec,
+  MapId,
+  MiniMapEntity,
+  OnFootWeaponId,
+  OpSpec,
+  SaveData,
+  UpgradeKey,
+  VehicleId,
+  WeaponId,
+} from './types';
+import { VehicleInput, VehiclePhysicsController } from './vehiclePhysics';
+
+interface TrafficCar {
+  rig: TrafficCarRig;
+  x: number;
+  z: number;
+  heading: number;
+  speed: number;
+  patrolIndex: number;
+  colorHex: string;
+  isPolice: boolean;
+  hp: number;
+  maxHp: number;
+  fireCooldown: number;
+}
+
+interface Projectile {
+  mesh: THREE.Mesh;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  damage: number;
+  splashRadius: number;
+  slowDuration: number;
+  life: number;
+  fromPlayer: boolean;
+  color: number;
+}
+
+interface ActiveEnemy {
+  id: number;
+  kind: 'convoy' | 'drone' | 'jammer' | 'interceptor' | 'boss';
+  bundle: EnemyMeshBundle;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  heading: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  fireCooldown: number;
+  telegraphTimer: number;
+  slowTimer: number;
+  hitFlashTimer: number;
+  patrolIndex: number;
+  radius: number;
+}
+
+interface ActiveBarricade {
+  mesh: THREE.Group;
+  x: number;
+  z: number;
+  hp: number;
+}
+
+interface Particle {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  scaleStart: number;
+  scaleEnd: number;
+  gravity: number;
+}
+
+interface SkidMark {
+  mesh: THREE.Mesh;
+  life: number;
+}
+
+export interface EngineCallbacks {
+  onHudUpdate: (snapshot: HudSnapshot) => void;
+  onSaveUpdate: (save: SaveData) => void;
+  onRequestModal: (modal: 'garage' | 'map' | 'pause') => void;
+  onModeChange: (mode: GameMode) => void;
+}
+
+// Reusable scratch math objects (Zero GC inside animation loop)
+const _vecA = new THREE.Vector3();
+const _vecB = new THREE.Vector3();
+const _colorTmp = new THREE.Color();
+
+export class ChinookGameEngine {
+  private container: HTMLElement;
+  private callbacks: EngineCallbacks;
+  private isSoftwareGl: boolean;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private textures: ProceduralTextureSet;
+  private audio: AlpineAudioSynth;
+
+  private sunLight: THREE.DirectionalLight;
+  private hemiLight: THREE.HemisphereLight;
+  private rimLight: THREE.DirectionalLight;
+
+  private builtMap!: BuiltCalgaryMap;
+  private vehicleRig!: VehicleRig;
+  private onFootRig!: OnFootPlayerRig;
+  private physics = new VehiclePhysicsController();
+
+  // On-Foot Character & WEAPONS-SPECS.md State
+  private isOnFoot = false;
+  private footX = 0;
+  private footZ = 0;
+  private footHeading = 0;
+  private footWalkPhase = 0;
+  private onFootAmmoMap: Record<OnFootWeaponId, number> = {
+    baretta9: 12,
+    glizzy19: 18,
+    mozzburg300: 8,
+    mini14_223: 21,
+    black_draco_762: 32,
+    winchesstar300: 5,
+    rpeeg: 1,
+  };
+  private onFootFireCooldown = 0;
+  private reloadTimer = 0;
+  private dodgeCooldown = 0;
+  private dodgeVelX = 0;
+  private dodgeVelZ = 0;
+
+  // GTA Camera Mode & Wanted Police Chase State
+  private cameraMode: 'iso' | 'chase' = 'iso';
+  private wantedLevel = 0;
+  private wantedDecayTimer = 0;
+  private policeSpawnCooldown = 0;
+  private trafficCars: TrafficCar[] = [];
+
+  // Guidance compass arrow orbiting player + objective beacon
+  private compassArrow: THREE.Group;
+  private objectiveBeacon: THREE.Group;
+  private snowPoints: THREE.Points;
+
+  private save: SaveData;
+  private mode: GameMode = 'title';
+  private paused = false;
+
+  private playerHp = 120;
+  private playerMaxHp = 120;
+  private isWrecked = false;
+  private wreckTimer = 0;
+
+  private weaponCooldown = 0;
+  private hitstopTimer = 0;
+  private shakeIntensity = 0;
+  private titleOrbitAngle = 0.7;
+
+  // Input tracking (held vs edge-triggered)
+  private keys = new Set<string>();
+  private pointerDown = false;
+
+  // Dynamic gameplay entities
+  private projectiles: Projectile[] = [];
+  private enemies: ActiveEnemy[] = [];
+  private barricades: ActiveBarricade[] = [];
+  private particles: Particle[] = [];
+  private skidMarks: SkidMark[] = [];
+  private nextEnemyId = 1;
+
+  // Active Job or Op state
+  private activeJob: {
+    spec: JobSpec;
+    progress: number;
+    timeRemaining: number;
+    targetPos: [number, number] | null;
+    driftAccumulated: number;
+  } | null = null;
+
+  private activeOp: {
+    spec: OpSpec;
+    defeated: number;
+    totalTargets: number;
+  } | null = null;
+
+  private toastCounter = 0;
+  private activeToast: { text: string; tone: 'cash' | 'warn' | 'info' | 'op'; id: number; timer: number } | null = null;
+
+  private frameId = 0;
+  private lastTimestamp = 0;
+  private hudEmitAccum = 0;
+  private skidSpawnAccum = 0;
+  private disposed = false;
+
+  // Shared particle & projectile geometries
+  private particleGeo = new THREE.BoxGeometry(0.45, 0.45, 0.45);
+  private skidGeo = new THREE.PlaneGeometry(0.42, 1.35);
+  private projectileGeo = new THREE.SphereGeometry(0.26, 8, 8);
+  private railGeo = new THREE.BoxGeometry(0.24, 0.24, 2.2);
+
+  constructor(container: HTMLElement, callbacks: EngineCallbacks) {
+    this.container = container;
+    this.callbacks = callbacks;
+    this.save = loadSaveData();
+    this.audio = new AlpineAudioSynth();
+
+    // Detect software WebGL strictly from renderer string
+    this.isSoftwareGl = (() => {
+      const probeCanvas = document.createElement('canvas');
+      const gl = probeCanvas.getContext('webgl2');
+      if (!gl) return true;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+      const gpu = String(gl.getParameter(param));
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    })();
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+
+    container.innerHTML = '';
+    container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+
+    this.scene = new THREE.Scene();
+
+    // Studio RoomEnvironment reflection map via PMREMGenerator on every device
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    // Crisp low-FOV isometric perspective camera
+    const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
+    this.camera = new THREE.PerspectiveCamera(27, aspect, 1, 600);
+
+    // 3-Point Warm/Cool Alpine Daylight Rig
+    this.hemiLight = new THREE.HemisphereLight(0x9ec5eb, 0x4c584e, 0.95);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xffdfa8, 1.85);
+    this.sunLight.position.set(45, 72, 32);
+    this.sunLight.castShadow = !this.isSoftwareGl;
+    this.sunLight.shadow.mapSize.width = 2048;
+    this.sunLight.shadow.mapSize.height = 2048;
+    const d = 62;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 190;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.03;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    this.rimLight = new THREE.DirectionalLight(0x8ec4eb, 0.45);
+    this.rimLight.position.set(-48, 32, -45);
+    this.scene.add(this.rimLight);
+
+    this.textures = createProceduralTextures(this.renderer);
+
+    // Build floating golden waypoint beacon & vehicle compass pointer
+    this.objectiveBeacon = this.createObjectiveBeacon();
+    this.objectiveBeacon.visible = false;
+    this.scene.add(this.objectiveBeacon);
+
+    this.compassArrow = this.createCompassArrow();
+    this.compassArrow.visible = false;
+    this.scene.add(this.compassArrow);
+
+    // Gentle falling alpine snow flurries
+    this.snowPoints = this.createSnowSystem();
+    this.scene.add(this.snowPoints);
+
+    // Load initial Calgary map, hero vehicle & on-foot character rig
+    this.loadMap(this.save.currentMap, false);
+    this.rebuildPlayerVehicle();
+    this.rebuildOnFootRig();
+    this.recomputePlayerStats(true);
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    // Event bindings
+    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.handleBlur);
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
+
+    this.callbacks.onSaveUpdate({ ...this.save });
+    this.emitHud();
+
+    this.lastTimestamp = performance.now();
+    this.tick();
+  }
+
+  private createObjectiveBeacon(): THREE.Group {
+    const g = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xf4a83b,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.1, 32), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.22;
+    g.add(ring);
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffc864,
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.2, 24, 16, 1, true), beamMat);
+    beam.position.y = 12;
+    g.add(beam);
+
+    const diamond = new THREE.Mesh(
+      new THREE.OctahedronGeometry(1.15, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xffc864,
+        emissive: 0xe89b3c,
+        emissiveIntensity: 1.4,
+        roughness: 0.25,
+      }),
+    );
+    diamond.position.y = 4.6;
+    diamond.name = 'beaconDiamond';
+    g.add(diamond);
+    return g;
+  }
+
+  private createCompassArrow(): THREE.Group {
+    const g = new THREE.Group();
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.62, 1.5, 4),
+      new THREE.MeshBasicMaterial({ color: 0xf5b041 }),
+    );
+    cone.rotation.x = -Math.PI / 2;
+    cone.position.set(0, 0.7, -4.6);
+    g.add(cone);
+    return g;
+  }
+
+  private createSnowSystem(): THREE.Points {
+    const count = 360;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 180;
+      positions[i * 3 + 1] = Math.random() * 44;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 180;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xffffff,
+      size: 0.42,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    return new THREE.Points(geo, mat);
+  }
+
+  // =========================================================================
+  // PUBLIC API FOR REACT SHELL & MODALS
+  // =========================================================================
+
+  public getSave(): SaveData {
+    return this.save;
+  }
+
+  public startGame(): void {
+    this.audio.unlock();
+    this.mode = 'playing';
+    this.paused = false;
+    this.callbacks.onModeChange('playing');
+    this.showToast('Press V to Exit Car · C for GTA Chase Cam · Space to Drift · F to Shoot', 'info');
+    this.emitHud();
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) {
+      this.keys.clear();
+      this.pointerDown = false;
+      this.audio.updateContinuous(0, 0, false, false);
+    }
+  }
+
+  public toggleMute(): void {
+    this.audio.unlock();
+    this.audio.setMuted(!this.audio.muted);
+    this.emitHud();
+  }
+
+  public switchMap(mapId: MapId): void {
+    this.loadMap(mapId, true);
+    this.save.currentMap = mapId;
+    this.commitSave();
+    const info = getMapInfo(mapId);
+    this.showToast(`Arrived in ${info.name}`, 'info');
+    this.emitHud();
+  }
+
+  public selectOrBuyVehicle(vehicleId: VehicleId): boolean {
+    const spec = getVehicleSpec(vehicleId);
+    const owned = this.save.ownedVehicles.includes(vehicleId);
+    if (!owned) {
+      if (this.save.cash < spec.price || this.save.rep < spec.repRequired) return false;
+      this.save.cash -= spec.price;
+      this.save.ownedVehicles.push(vehicleId);
+      this.audio.playCashReward();
+      this.showToast(`Purchased ${spec.name}`, 'cash');
+    }
+    this.save.equippedVehicle = vehicleId;
+    this.rebuildPlayerVehicle();
+    this.recomputePlayerStats(true);
+    this.commitSave();
+    return true;
+  }
+
+  public setVehiclePaint(hex: string): void {
+    this.save.vehiclePaint[this.save.equippedVehicle] = hex;
+    this.vehicleRig.setPaintColor(hex);
+    this.commitSave();
+  }
+
+  public buyUpgrade(key: UpgradeKey): boolean {
+    const spec = UPGRADES.find((u) => u.key === key);
+    if (!spec) return false;
+    const current = this.save.upgrades[key];
+    if (current >= spec.maxLevel) return false;
+    const cost = getUpgradeCost(spec, current);
+    if (this.save.cash < cost) return false;
+    this.save.cash -= cost;
+    this.save.upgrades[key] = current + 1;
+    this.recomputePlayerStats(true);
+    this.audio.playCashReward();
+    this.showToast(`${spec.name} upgraded to Lv.${current + 1}`, 'cash');
+    this.commitSave();
+    return true;
+  }
+
+  public selectOrBuyWeapon(weaponId: WeaponId): boolean {
+    const spec = getWeaponSpec(weaponId);
+    const owned = this.save.ownedWeapons.includes(weaponId);
+    if (!owned) {
+      if (this.save.cash < spec.price || this.save.rep < spec.repRequired) return false;
+      this.save.cash -= spec.price;
+      this.save.ownedWeapons.push(weaponId);
+      this.audio.playCashReward();
+      this.showToast(`Mounted ${spec.name}`, 'cash');
+    }
+    this.save.equippedWeapon = weaponId;
+    this.vehicleRig.setWeaponVisual(weaponId);
+    this.commitSave();
+    return true;
+  }
+
+  public repairVehicle(): void {
+    this.recomputePlayerStats(true);
+    this.isWrecked = false;
+    this.clearWantedLevel();
+    this.audio.playComboChime(3);
+    this.showToast('Pay \'n\' Spray Complete — Hull 100% & Wanted Level Cleared', 'info');
+    this.emitHud();
+  }
+
+  public toggleCameraMode(): void {
+    this.cameraMode = this.cameraMode === 'iso' ? 'chase' : 'iso';
+    this.showToast(
+      this.cameraMode === 'chase' ? 'Camera: GTA 3D Chase View (C)' : 'Camera: Classic Isometric View (C)',
+      'info',
+    );
+    this.emitHud();
+  }
+
+  public toggleExitEnterVehicle(): void {
+    if (this.mode !== 'playing' || this.paused || this.isWrecked) return;
+    this.audio.unlock();
+
+    if (!this.isOnFoot) {
+      // Exit vehicle to driver-side door
+      this.isOnFoot = true;
+      const sideX = Math.cos(this.physics.heading) * -3.1;
+      const sideZ = -Math.sin(this.physics.heading) * -3.1;
+      this.footX = this.physics.x + sideX;
+      this.footZ = this.physics.z + sideZ;
+      this.footHeading = this.physics.heading;
+      this.footWalkPhase = 0;
+      this.dodgeVelX = 0;
+      this.dodgeVelZ = 0;
+      this.onFootRig.root.position.set(this.footX, 0, this.footZ);
+      this.onFootRig.root.rotation.y = this.footHeading;
+      this.onFootRig.root.visible = true;
+      this.audio.updateContinuous(0, 0, false, false);
+
+      const activeSpec = getOnFootWeaponSpec(this.save.equippedOnFootWeapon);
+      this.showToast(`On Foot — Wielding ${activeSpec.name} (1–7 Switch · R Reload)`, 'info');
+      this.emitHud();
+      return;
+    }
+
+    // Attempt to re-enter parked personal vehicle
+    const distToOwnCar = Math.hypot(this.footX - this.physics.x, this.footZ - this.physics.z);
+    if (distToOwnCar <= 8.8) {
+      this.isOnFoot = false;
+      this.onFootRig.root.visible = false;
+      this.reloadTimer = 0;
+      this.showToast('Entered Vehicle — Ready to Drive', 'info');
+      this.emitHud();
+      return;
+    }
+
+    // GTA Carjacking: check nearby civilian traffic cars!
+    let nearestIdx = -1;
+    let nearestDist = 8.2;
+    for (let i = 0; i < this.trafficCars.length; i++) {
+      const tc = this.trafficCars[i];
+      if (tc.isPolice) continue;
+      const d = Math.hypot(tc.x - this.footX, tc.z - this.footZ);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestIdx = i;
+      }
+    }
+
+    if (nearestIdx >= 0) {
+      const stolen = this.trafficCars[nearestIdx];
+      this.scene.remove(stolen.rig.group);
+      this.trafficCars.splice(nearestIdx, 1);
+
+      this.physics.reset(stolen.x, stolen.z, stolen.heading);
+      this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
+      this.vehicleRig.root.rotation.y = this.physics.heading;
+      this.vehicleRig.setPaintColor(stolen.colorHex);
+      this.save.vehiclePaint[this.save.equippedVehicle] = stolen.colorHex;
+
+      this.isOnFoot = false;
+      this.onFootRig.root.visible = false;
+      this.reloadTimer = 0;
+      this.addWantedStar(1, 'Vehicle Commandeered — Police Alerted!');
+      this.commitSave();
+      return;
+    }
+
+    this.showToast('Move closer to your parked car or street traffic to enter (V)', 'warn');
+  }
+
+  public selectOrBuyOnFootWeapon(weaponId: OnFootWeaponId): boolean {
+    const spec = getOnFootWeaponSpec(weaponId);
+    const owned = this.save.ownedOnFootWeapons.includes(weaponId);
+    if (!owned) {
+      if (this.save.cash < spec.price) return false;
+      this.save.cash -= spec.price;
+      this.save.ownedOnFootWeapons.push(weaponId);
+      this.onFootAmmoMap[weaponId] = spec.magSize;
+      this.audio.playCashReward();
+      this.showToast(`Purchased ${spec.name} (${spec.magSize}-rd mag)`, 'cash');
+    }
+    this.save.equippedOnFootWeapon = weaponId;
+    this.reloadTimer = 0;
+    this.onFootRig.setWeaponVisual(weaponId);
+    if (this.isOnFoot) {
+      this.showToast(`Equipped ${spec.name}`, 'info');
+    }
+    this.commitSave();
+    return true;
+  }
+
+  public buyTeflonArmour(): boolean {
+    if (this.save.hasTeflonArmour) return false;
+    if (this.save.cash < TEFLON_ARMOUR_SPEC.cashPrice) return false;
+    this.save.cash -= TEFLON_ARMOUR_SPEC.cashPrice;
+    this.save.hasTeflonArmour = true;
+    this.onFootRig.setTeflonVisible(true);
+    this.audio.playCashReward();
+    this.showToast('Teflon Armour Equipped (-32% Incoming Damage)', 'cash');
+    this.commitSave();
+    return true;
+  }
+
+  public reloadOnFootWeapon(): void {
+    if (!this.isOnFoot || this.reloadTimer > 0) return;
+    const spec = getOnFootWeaponSpec(this.save.equippedOnFootWeapon);
+    const cur = this.onFootAmmoMap[spec.id] ?? spec.magSize;
+    if (cur >= spec.magSize) return;
+    this.reloadTimer = spec.reloadTime;
+    this.audio.playReload();
+    this.showToast(`Reloading ${spec.name}...`, 'info');
+    this.emitHud();
+  }
+
+  public startJob(jobId: string): void {
+    const spec = JOBS.find((j) => j.id === jobId);
+    if (!spec) return;
+    if (this.save.currentMap !== spec.mapId) {
+      this.loadMap(spec.mapId, true);
+      this.save.currentMap = spec.mapId;
+      this.commitSave();
+    }
+    this.clearMissions();
+    this.recomputePlayerStats(true);
+
+    let firstTarget: [number, number] | null = null;
+    if (spec.kind === 'delivery' || spec.kind === 'courier') {
+      firstTarget = this.pickFarWaypoint();
+      this.objectiveBeacon.visible = true;
+      this.objectiveBeacon.position.set(firstTarget[0], 0, firstTarget[1]);
+    } else if (spec.kind === 'barricade_clear') {
+      this.spawnBarricades(spec.targetCount);
+    }
+
+    this.activeJob = {
+      spec,
+      progress: 0,
+      timeRemaining: spec.timeLimit,
+      targetPos: firstTarget,
+      driftAccumulated: 0,
+    };
+    this.audio.playComboChime(2);
+    this.showToast(`Job Active: ${spec.title}`, 'info');
+    this.emitHud();
+  }
+
+  public startOp(opId: string): boolean {
+    const spec = OPS.find((o) => o.id === opId);
+    if (!spec) return false;
+    if (this.save.rep < spec.repRequired) return false;
+
+    if (this.save.currentMap !== spec.mapId) {
+      this.loadMap(spec.mapId, true);
+      this.save.currentMap = spec.mapId;
+      this.commitSave();
+    }
+    this.clearMissions();
+    this.recomputePlayerStats(true);
+
+    const pts = this.builtMap.waypoints;
+    if (spec.kind === 'convoy') {
+      for (let i = 0; i < spec.enemyCount; i++) {
+        const pt = this.builtMap.patrolLoop[i % this.builtMap.patrolLoop.length];
+        this.spawnEnemy('convoy', pt[0] + i * 8, pt[1] + i * 5, i % this.builtMap.patrolLoop.length);
+      }
+    } else if (spec.kind === 'jammers') {
+      for (let i = 0; i < spec.enemyCount; i++) {
+        const pt = pts[(i * 2) % pts.length];
+        this.spawnEnemy('jammer', pt[0], pt[1], 0);
+        // Escort drone for every second jammer
+        if (i % 2 === 0) {
+          this.spawnEnemy('drone', pt[0] + 9, pt[1] - 7, 0);
+        }
+      }
+    } else if (spec.kind === 'siege') {
+      for (let i = 0; i < spec.enemyCount; i++) {
+        const pt = pts[i % pts.length];
+        const kind = i % 3 === 0 ? 'drone' : 'interceptor';
+        this.spawnEnemy(kind, pt[0], pt[1], i % this.builtMap.patrolLoop.length);
+      }
+    } else {
+      // Apex Boss: Avalanche Dreadnought + 2 escort drones
+      this.spawnEnemy('boss', 0, -96, 0);
+      this.spawnEnemy('drone', -14, -90, 0);
+      this.spawnEnemy('drone', 14, -90, 0);
+    }
+
+    this.activeOp = {
+      spec,
+      defeated: 0,
+      totalTargets: this.enemies.length,
+    };
+    this.audio.playComboChime(4);
+    this.showToast(`Tactical Op Active: ${spec.title}`, 'op');
+    this.emitHud();
+    return true;
+  }
+
+  public cancelMission(): void {
+    this.clearMissions();
+    this.showToast('Active contract cancelled', 'info');
+    this.emitHud();
+  }
+
+  public resetProgress(): void {
+    this.clearMissions();
+    this.save = clearSaveData();
+    this.loadMap(this.save.currentMap, true);
+    this.rebuildPlayerVehicle();
+    this.recomputePlayerStats(true);
+    this.commitSave();
+    this.showToast('Progress reset to starter Chinook 4x4', 'info');
+  }
+
+  public buyLuaMarketItem(item: LuaMarketItem, buyPrice: number): boolean {
+    if (this.save.cash < buyPrice) return false;
+    this.save.cash -= buyPrice;
+    this.save.marketInventory[item.id] = (this.save.marketInventory[item.id] ?? 0) + 1;
+    this.audio.playCashReward();
+    this.showToast(`Bought ${item.name} (-${buyPrice.toLocaleString()} Silver)`, 'cash');
+    this.commitSave();
+    return true;
+  }
+
+  public sellLuaMarketItem(item: LuaMarketItem, sellPrice: number): boolean {
+    const owned = this.save.marketInventory[item.id] ?? 0;
+    if (owned <= 0) return false;
+    this.save.marketInventory[item.id] = owned - 1;
+    if (this.save.marketInventory[item.id] <= 0) {
+      delete this.save.marketInventory[item.id];
+    }
+    this.save.cash += sellPrice;
+    this.audio.playCashReward();
+    this.showToast(`Sold ${item.name} (+${sellPrice.toLocaleString()} Silver)`, 'cash');
+    this.commitSave();
+    return true;
+  }
+
+  public useLuaMarketItem(item: LuaMarketItem): boolean {
+    const owned = this.save.marketInventory[item.id] ?? 0;
+    if (owned <= 0 || item.bonusType === 'trade_good') return false;
+    this.save.marketInventory[item.id] = owned - 1;
+    if (this.save.marketInventory[item.id] <= 0) {
+      delete this.save.marketInventory[item.id];
+    }
+
+    if (item.bonusType === 'repair_kit') {
+      this.recomputePlayerStats(true);
+      this.showToast(`${item.name}: Chassis restored to 100%`, 'info');
+    } else if (item.bonusType === 'nitro_pack') {
+      this.physics.nitro = 100;
+      this.save.rep += Math.round(item.bonusValue * 0.4);
+      this.showToast(`${item.name}: 100% Nitro charged`, 'info');
+    } else if (item.bonusType === 'rep_boost') {
+      this.save.rep += item.bonusValue;
+      this.showToast(`${item.name}: +${item.bonusValue} Street Rep`, 'cash');
+    } else if (item.bonusType === 'cash_boost') {
+      this.save.cash += item.bonusValue;
+      this.showToast(`${item.name}: Brokered for +${item.bonusValue.toLocaleString()} Silver`, 'cash');
+    } else if (item.bonusType === 'weapon_overclock') {
+      this.save.rep += item.bonusValue;
+      this.recomputePlayerStats(true);
+      this.showToast(`${item.name}: Systems overclocked (+${item.bonusValue} Rep)`, 'op');
+    }
+    this.audio.playComboChime(5);
+    this.commitSave();
+    return true;
+  }
+
+  public saveLuaScriptOverride(script: string | null): void {
+    this.save.luaScriptOverride = script;
+    this.commitSave();
+    this.showToast(script ? 'Lua Marketplace script hot-reloaded' : 'Restored default Lua Marketplace script', 'info');
+  }
+
+  public saveCustomContentLuaOverride(script: string | null): void {
+    this.save.customContentLuaOverride = script;
+    this.commitSave();
+    this.showToast(
+      script ? 'custom_content.lua Gatekeeper executed' : 'Restored Tgood91/gat-rp-muse custom_content.lua',
+      'info',
+    );
+  }
+
+  public getMapRoadsAndRiver(): {
+    roads2D: BuiltCalgaryMap['roads2D'];
+    riverBands: BuiltCalgaryMap['riverBands'];
+    landmarks: BuiltCalgaryMap['landmarks'];
+    worldRadius: number;
+  } {
+    return {
+      roads2D: this.builtMap.roads2D,
+      riverBands: this.builtMap.riverBands,
+      landmarks: this.builtMap.landmarks,
+      worldRadius: this.builtMap.worldRadius,
+    };
+  }
+
+  // =========================================================================
+  // INTERNAL MAP, VEHICLE & MISSION MANAGEMENT
+  // =========================================================================
+
+  private commitSave(): void {
+    persistSaveData(this.save);
+    this.callbacks.onSaveUpdate({ ...this.save });
+    this.emitHud();
+  }
+
+  private showToast(text: string, tone: 'cash' | 'warn' | 'info' | 'op'): void {
+    this.toastCounter++;
+    this.activeToast = { text, tone, id: this.toastCounter, timer: 3.4 };
+  }
+
+  private loadMap(mapId: MapId, resetCar: boolean): void {
+    this.clearMissions();
+    this.clearProjectilesAndSkids();
+    this.clearTrafficAndPolice();
+    this.wantedLevel = 0;
+    this.wantedDecayTimer = 0;
+    this.isOnFoot = false;
+    if (this.onFootRig) {
+      this.onFootRig.root.visible = false;
+    }
+
+    if (this.builtMap) {
+      this.scene.remove(this.builtMap.root);
+    }
+
+    const info = getMapInfo(mapId);
+    this.scene.background = new THREE.Color(info.skyColor);
+    this.scene.fog = new THREE.FogExp2(info.fogColor, info.fogDensity);
+    this.sunLight.color.setHex(info.sunColor);
+    this.hemiLight.color.setHex(info.hemiSky);
+    this.hemiLight.groundColor.setHex(info.hemiGround);
+
+    this.builtMap = buildCalgaryMap(mapId, this.textures);
+    this.scene.add(this.builtMap.root);
+    this.spawnAmbientTraffic();
+
+    if (resetCar || !this.vehicleRig) {
+      this.physics.reset(info.spawnPos[0], info.spawnPos[1], -Math.PI / 2);
+      if (this.vehicleRig) {
+        this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
+        this.vehicleRig.root.rotation.y = this.physics.heading;
+      }
+      this.camera.position.set(this.physics.x + 36, 34, this.physics.z + 36);
+      this.camera.lookAt(this.physics.x, 1, this.physics.z);
+    }
+  }
+
+  private rebuildPlayerVehicle(): void {
+    if (this.vehicleRig) {
+      this.scene.remove(this.vehicleRig.root);
+    }
+    const spec = getVehicleSpec(this.save.equippedVehicle);
+    const paint = this.save.vehiclePaint[this.save.equippedVehicle] ?? spec.defaultColor;
+    this.vehicleRig = createVehicleRig(this.save.equippedVehicle, paint, this.save.equippedWeapon, this.textures);
+    this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
+    this.vehicleRig.root.rotation.y = this.physics.heading;
+    this.scene.add(this.vehicleRig.root);
+  }
+
+  private rebuildOnFootRig(): void {
+    if (this.onFootRig) {
+      this.scene.remove(this.onFootRig.root);
+    }
+    this.onFootRig = createOnFootPlayerRig(
+      this.save.equippedOnFootWeapon,
+      this.save.hasTeflonArmour,
+      this.textures,
+    );
+    this.onFootRig.root.visible = this.isOnFoot;
+    this.scene.add(this.onFootRig.root);
+  }
+
+  private clearTrafficAndPolice(): void {
+    for (const tc of this.trafficCars) {
+      this.scene.remove(tc.rig.group);
+    }
+    this.trafficCars = [];
+  }
+
+  private clearWantedLevel(): void {
+    this.wantedLevel = 0;
+    this.wantedDecayTimer = 0;
+    for (let i = this.trafficCars.length - 1; i >= 0; i--) {
+      if (this.trafficCars[i].isPolice) {
+        this.scene.remove(this.trafficCars[i].rig.group);
+        this.trafficCars.splice(i, 1);
+      }
+    }
+  }
+
+  private addWantedStar(delta: number, reason?: string): void {
+    const prev = this.wantedLevel;
+    this.wantedLevel = Math.min(5, this.wantedLevel + delta);
+    this.wantedDecayTimer = 24;
+    if (this.wantedLevel > prev) {
+      this.audio.playComboChime(6);
+      if (reason) {
+        this.showToast(`★`.repeat(this.wantedLevel) + ` ${reason}`, 'warn');
+      }
+    }
+  }
+
+  private spawnAmbientTraffic(): void {
+    const loop = this.builtMap.patrolLoop;
+    if (loop.length < 2) return;
+    const palette: Array<[number, string]> = [
+      [0xc74838, '#c74838'],
+      [0x3a648a, '#3a648a'],
+      [0xd4a442, '#d4a442'],
+      [0x46735b, '#46735b'],
+      [0xd8dfe6, '#d8dfe6'],
+      [0x5c5368, '#5c5368'],
+      [0x2b343d, '#2b343d'],
+    ];
+    for (let i = 0; i < 7; i++) {
+      const a = loop[i % loop.length];
+      const b = loop[(i + 1) % loop.length];
+      const t = ((i * 0.37) % 0.85) + 0.08;
+      const sx = a[0] + (b[0] - a[0]) * t;
+      const sz = a[1] + (b[1] - a[1]) * t;
+      const [hexNum, hexStr] = palette[i % palette.length];
+      const rig = createTrafficCarModel(hexNum, false, this.textures);
+      rig.group.position.set(sx, 0, sz);
+      this.scene.add(rig.group);
+      this.trafficCars.push({
+        rig,
+        x: sx,
+        z: sz,
+        heading: Math.atan2(-(b[0] - a[0]), -(b[1] - a[1])),
+        speed: 12 + (i % 3) * 2.5,
+        patrolIndex: (i + 1) % loop.length,
+        colorHex: hexStr,
+        isPolice: false,
+        hp: 55,
+        maxHp: 55,
+        fireCooldown: 2,
+      });
+    }
+  }
+
+  private spawnPoliceInterceptor(): void {
+    const px = this.getActivePlayerX();
+    const pz = this.getActivePlayerZ();
+    // Pick a far patrol corner to roll in from
+    const loop = this.builtMap.patrolLoop;
+    let bestPt = loop[0] ?? [0, 0];
+    let bestD = -1;
+    for (const pt of loop) {
+      const d = Math.hypot(pt[0] - px, pt[1] - pz);
+      if (d > bestD && d < 140) {
+        bestD = d;
+        bestPt = pt;
+      }
+    }
+    const rig = createTrafficCarModel(0x1a2026, true, this.textures);
+    rig.group.position.set(bestPt[0], 0, bestPt[1]);
+    this.scene.add(rig.group);
+    this.trafficCars.push({
+      rig,
+      x: bestPt[0],
+      z: bestPt[1],
+      heading: 0,
+      speed: 22 + this.wantedLevel * 2.1,
+      patrolIndex: 0,
+      colorHex: '#1a2026',
+      isPolice: true,
+      hp: 85 + this.wantedLevel * 12,
+      maxHp: 85 + this.wantedLevel * 12,
+      fireCooldown: 1.8,
+    });
+  }
+
+  private getActivePlayerX(): number {
+    return this.isOnFoot ? this.footX : this.physics.x;
+  }
+
+  private getActivePlayerZ(): number {
+    return this.isOnFoot ? this.footZ : this.physics.z;
+  }
+
+  private getActivePlayerHeading(): number {
+    return this.isOnFoot ? this.footHeading : this.physics.heading;
+  }
+
+  private recomputePlayerStats(healFull: boolean): void {
+    const spec = getVehicleSpec(this.save.equippedVehicle);
+    const armorBonus = (this.save.upgrades.armor - 1) * 28;
+    this.playerMaxHp = spec.maxHp + armorBonus;
+    if (healFull) {
+      this.playerHp = this.playerMaxHp;
+    } else {
+      this.playerHp = Math.min(this.playerHp, this.playerMaxHp);
+    }
+  }
+
+  private clearMissions(): void {
+    this.activeJob = null;
+    this.activeOp = null;
+    this.objectiveBeacon.visible = false;
+    this.compassArrow.visible = false;
+
+    for (const e of this.enemies) {
+      this.scene.remove(e.bundle.group);
+    }
+    this.enemies = [];
+
+    for (const b of this.barricades) {
+      this.scene.remove(b.mesh);
+    }
+    this.barricades = [];
+  }
+
+  private clearProjectilesAndSkids(): void {
+    for (const p of this.projectiles) this.scene.remove(p.mesh);
+    this.projectiles = [];
+    for (const s of this.skidMarks) this.scene.remove(s.mesh);
+    this.skidMarks = [];
+  }
+
+  private pickFarWaypoint(exclude?: [number, number] | null): [number, number] {
+    const candidates = this.builtMap.waypoints.filter((pt) => {
+      if (exclude && Math.hypot(pt[0] - exclude[0], pt[1] - exclude[1]) < 12) return false;
+      return Math.hypot(pt[0] - this.physics.x, pt[1] - this.physics.z) > 38;
+    });
+    const list = candidates.length > 0 ? candidates : this.builtMap.waypoints;
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  private spawnBarricades(count: number): void {
+    const pts = this.builtMap.waypoints;
+    for (let i = 0; i < count; i++) {
+      const pt = pts[i % pts.length];
+      const offsetX = i >= pts.length ? 10 : 0;
+      const mesh = createBarricadeModel();
+      mesh.position.set(pt[0] + offsetX, 0, pt[1]);
+      mesh.rotation.y = i * 0.7;
+      this.scene.add(mesh);
+      this.barricades.push({
+        mesh,
+        x: pt[0] + offsetX,
+        z: pt[1],
+        hp: 36,
+      });
+    }
+  }
+
+  private spawnEnemy(
+    kind: ActiveEnemy['kind'],
+    x: number,
+    z: number,
+    patrolIndex: number,
+  ): void {
+    const bundle = createEnemyModel(kind, this.textures);
+    bundle.group.position.set(x, 0, z);
+    this.scene.add(bundle.group);
+
+    const maxHp =
+      kind === 'boss' ? 560 : kind === 'jammer' ? 145 : kind === 'convoy' ? 130 : kind === 'interceptor' ? 95 : 75;
+    const speed =
+      kind === 'jammer' ? 0 : kind === 'boss' ? 13 : kind === 'convoy' ? 16 : kind === 'interceptor' ? 23 : 20;
+    const radius = kind === 'boss' ? 4.4 : kind === 'jammer' ? 3.2 : 2.2;
+
+    this.enemies.push({
+      id: this.nextEnemyId++,
+      kind,
+      bundle,
+      x,
+      z,
+      vx: 0,
+      vz: 0,
+      heading: 0,
+      hp: maxHp,
+      maxHp,
+      speed,
+      fireCooldown: 1.2 + Math.random() * 1.1,
+      telegraphTimer: 0,
+      slowTimer: 0,
+      hitFlashTimer: 0,
+      patrolIndex,
+      radius,
+    });
+  }
+
+  // =========================================================================
+  // COMBAT, WEAPONS & PARTICLES
+  // =========================================================================
+
+  private firePlayerWeapon(): void {
+    if (this.weaponCooldown > 0 || this.isWrecked) return;
+    const weapon = getWeaponSpec(this.save.equippedWeapon);
+    const dmgMult = 1 + (this.save.upgrades.weapon - 1) * 0.14;
+    const rateMult = 1 + (this.save.upgrades.weapon - 1) * 0.08;
+    this.weaponCooldown = weapon.fireInterval / rateMult;
+
+    // Determine world aim direction from turret pivot
+    this.vehicleRig.muzzlePoint.getWorldPosition(_vecA);
+    const worldAngle = this.physics.heading + this.vehicleRig.turretPivot.rotation.y;
+    const dirX = -Math.sin(worldAngle);
+    const dirZ = -Math.cos(worldAngle);
+
+    const col = new THREE.Color(weapon.color).getHex();
+    const isRail = weapon.id === 'rail_slug';
+    const mat = new THREE.MeshBasicMaterial({ color: col });
+    const mesh = new THREE.Mesh(isRail ? this.railGeo : this.projectileGeo, mat);
+    mesh.position.copy(_vecA);
+    mesh.rotation.y = worldAngle;
+    this.scene.add(mesh);
+
+    this.projectiles.push({
+      mesh,
+      x: _vecA.x,
+      y: _vecA.y,
+      z: _vecA.z,
+      vx: dirX * weapon.projectileSpeed,
+      vz: dirZ * weapon.projectileSpeed,
+      damage: Math.round(weapon.damage * dmgMult),
+      splashRadius: weapon.splashRadius,
+      slowDuration: weapon.slowDuration,
+      life: weapon.range / weapon.projectileSpeed,
+      fromPlayer: true,
+      color: col,
+    });
+
+    // Muzzle burst particles & audio
+    this.spawnBurst(_vecA.x, _vecA.y, _vecA.z, col, 4, 8, 0.2);
+    this.audio.playWeapon(weapon.id);
+    if (weapon.id === 'rail_slug' || weapon.id === 'mortar_rockets') {
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.25);
+    }
+  }
+
+  private spawnBurst(
+    x: number,
+    y: number,
+    z: number,
+    colorHex: number,
+    count: number,
+    speed: number,
+    life: number,
+    scale = 1,
+  ): void {
+    const cap = this.isSoftwareGl ? 60 : 160;
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length >= cap) break;
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92 });
+      const mesh = new THREE.Mesh(this.particleGeo, mat);
+      mesh.position.set(x, y, z);
+      mesh.scale.setScalar(scale);
+      this.scene.add(mesh);
+
+      const angle = Math.random() * Math.PI * 2;
+      const spd = (0.35 + Math.random() * 0.85) * speed;
+      this.particles.push({
+        mesh,
+        vx: Math.cos(angle) * spd,
+        vy: 2.2 + Math.random() * speed * 0.55,
+        vz: Math.sin(angle) * spd,
+        life,
+        maxLife: life,
+        scaleStart: scale,
+        scaleEnd: 0.05,
+        gravity: 16,
+      });
+    }
+  }
+
+  private spawnSkidMarks(intensity: number): void {
+    const cap = this.isSoftwareGl ? 36 : 90;
+    const rx = Math.cos(this.physics.heading);
+    const rz = -Math.sin(this.physics.heading);
+    const fx = -Math.sin(this.physics.heading);
+    const fz = -Math.cos(this.physics.heading);
+
+    for (const side of [-1.05, 1.05]) {
+      if (this.skidMarks.length >= cap) {
+        const oldest = this.skidMarks.shift();
+        if (oldest) this.scene.remove(oldest.mesh);
+      }
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x161b20,
+        transparent: true,
+        opacity: Math.min(0.55, 0.25 + intensity * 0.3),
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      });
+      const mesh = new THREE.Mesh(this.skidGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.rotation.z = this.physics.heading;
+      mesh.position.set(
+        this.physics.x - fx * 1.35 + rx * side,
+        0.09,
+        this.physics.z - fz * 1.35 + rz * side,
+      );
+      this.scene.add(mesh);
+      this.skidMarks.push({ mesh, life: 4.5 });
+    }
+
+    // Snow/tire smoke puff
+    this.spawnBurst(
+      this.physics.x - fx * 1.6,
+      0.35,
+      this.physics.z - fz * 1.6,
+      intensity > 0.65 ? 0xf5c878 : 0xdbe3ea,
+      1,
+      3.5,
+      0.42,
+      0.85,
+    );
+  }
+
+  private damageEnemy(enemy: ActiveEnemy, amount: number, slowSec: number): void {
+    enemy.hp -= amount;
+    enemy.hitFlashTimer = 0.1;
+    if (slowSec > 0) enemy.slowTimer = Math.max(enemy.slowTimer, slowSec);
+
+    enemy.bundle.bodyMat.emissive.setHex(0xffffff);
+    enemy.bundle.bodyMat.emissiveIntensity = 0.9;
+
+    const ratio = Math.max(0, enemy.hp / enemy.maxHp);
+    enemy.bundle.hpBarFill.scale.x = ratio;
+
+    if (enemy.hp <= 0) {
+      this.scene.remove(enemy.bundle.group);
+      this.spawnBurst(enemy.x, 1.8, enemy.z, 0xff7b29, enemy.kind === 'boss' ? 24 : 14, 18, 0.72, 1.6);
+      this.spawnBurst(enemy.x, 2.2, enemy.z, 0xffe094, 8, 12, 0.45, 1.1);
+      this.audio.playExplosion(enemy.kind === 'boss');
+      this.shakeIntensity = Math.max(this.shakeIntensity, enemy.kind === 'boss' ? 1.5 : 0.72);
+      this.hitstopTimer = enemy.kind === 'boss' ? 0.075 : 0.04;
+
+      // Instant bounty drop
+      const bounty = enemy.kind === 'boss' ? 600 : enemy.kind === 'jammer' ? 140 : 110;
+      this.save.cash += bounty;
+
+      if (this.activeOp) {
+        this.activeOp.defeated++;
+        if (this.activeOp.defeated >= this.activeOp.totalTargets) {
+          const rewardCash = this.activeOp.spec.rewardCash;
+          const rewardRep = this.activeOp.spec.rewardRep;
+          const title = this.activeOp.spec.title;
+          this.save.cash += rewardCash;
+          this.save.rep += rewardRep;
+          this.save.opsCompleted++;
+          this.activeOp = null;
+          this.audio.playCashReward();
+          this.showToast(`Op Complete: ${title} (+${rewardCash} Silver · +${rewardRep} Rep)`, 'cash');
+        }
+      }
+      this.commitSave();
+    }
+  }
+
+  private fireOnFootWeapon(): void {
+    if (this.onFootFireCooldown > 0 || this.reloadTimer > 0 || this.isWrecked) return;
+    const spec = getOnFootWeaponSpec(this.save.equippedOnFootWeapon);
+    const ammo = this.onFootAmmoMap[spec.id] ?? spec.magSize;
+    if (ammo <= 0) {
+      this.reloadOnFootWeapon();
+      return;
+    }
+
+    this.onFootAmmoMap[spec.id] = ammo - 1;
+    this.onFootFireCooldown = spec.fireInterval;
+
+    // Auto-face nearest hostile target (enemy, police, or barricade) within weapon range
+    let aimYaw = this.footHeading;
+    let bestD = spec.range + 6;
+    let tx: number | null = null;
+    let tz: number | null = null;
+    for (const e of this.enemies) {
+      const d = Math.hypot(e.x - this.footX, e.z - this.footZ);
+      if (d < bestD) {
+        bestD = d;
+        tx = e.x;
+        tz = e.z;
+      }
+    }
+    for (const tc of this.trafficCars) {
+      if (!tc.isPolice) continue;
+      const d = Math.hypot(tc.x - this.footX, tc.z - this.footZ);
+      if (d < bestD) {
+        bestD = d;
+        tx = tc.x;
+        tz = tc.z;
+      }
+    }
+    if (tx === null) {
+      for (const b of this.barricades) {
+        const d = Math.hypot(b.x - this.footX, b.z - this.footZ);
+        if (d < bestD) {
+          bestD = d;
+          tx = b.x;
+          tz = b.z;
+        }
+      }
+    }
+    if (tx !== null && tz !== null) {
+      aimYaw = Math.atan2(-(tx - this.footX), -(tz - this.footZ));
+      this.footHeading = aimYaw;
+      this.onFootRig.root.rotation.y = aimYaw;
+    }
+
+    this.onFootRig.muzzlePoint.getWorldPosition(_vecA);
+    const col = new THREE.Color(spec.color).getHex();
+    // Scale WEAPONS-SPECS.md HP card damage (9..17) smoothly to vehicle/boss HP pool
+    const dmgScale = spec.ignoresArmour ? 3.2 : 2.3;
+    const dmgPerPellet = Math.round(spec.damage * dmgScale);
+
+    for (let p = 0; p < spec.pellets; p++) {
+      const spread = spec.pellets > 1 ? ((p / (spec.pellets - 1)) - 0.5) * 0.28 : 0;
+      const a = aimYaw + spread;
+      const dirX = -Math.sin(a);
+      const dirZ = -Math.cos(a);
+
+      const mat = new THREE.MeshBasicMaterial({ color: col });
+      const geo = spec.id === 'rpeeg' || spec.id === 'winchesstar300' ? this.railGeo : this.projectileGeo;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(_vecA);
+      mesh.rotation.y = a;
+      if (spec.id === 'rpeeg') {
+        mesh.scale.setScalar(1.35);
+      }
+      this.scene.add(mesh);
+
+      this.projectiles.push({
+        mesh,
+        x: _vecA.x,
+        y: _vecA.y,
+        z: _vecA.z,
+        vx: dirX * spec.projectileSpeed,
+        vz: dirZ * spec.projectileSpeed,
+        damage: dmgPerPellet,
+        splashRadius: spec.splashRadius,
+        slowDuration: 0,
+        life: spec.range / spec.projectileSpeed,
+        fromPlayer: true,
+        color: col,
+      });
+    }
+
+    this.spawnBurst(_vecA.x, _vecA.y, _vecA.z, col, spec.id === 'rpeeg' ? 8 : 4, 8, 0.22);
+    this.audio.playOnFootWeapon(spec.id);
+    if (spec.id === 'rpeeg' || spec.id === 'mozzburg300' || spec.id === 'winchesstar300') {
+      this.shakeIntensity = Math.max(this.shakeIntensity, spec.id === 'rpeeg' ? 0.52 : 0.24);
+    }
+
+    // Auto-reload when magazine hits 0
+    if (this.onFootAmmoMap[spec.id] <= 0) {
+      this.reloadOnFootWeapon();
+    }
+  }
+
+  private damagePlayer(amount: number): void {
+    if (this.isWrecked) return;
+    const spec = getVehicleSpec(this.save.equippedVehicle);
+    const vehicleMit = this.isOnFoot ? 1 : spec.armorScale;
+    const teflonMult = this.save.hasTeflonArmour ? 1 - TEFLON_ARMOUR_SPEC.damageReductionPct / 100 : 1;
+    const mitigated = Math.max(2, (amount / vehicleMit) * teflonMult);
+    this.playerHp = Math.max(0, this.playerHp - mitigated);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.48);
+    this.audio.playImpact(0.65);
+
+    if (this.playerHp <= 0) {
+      this.isWrecked = true;
+      this.wreckTimer = 2.8;
+      this.clearWantedLevel();
+      const px = this.getActivePlayerX();
+      const pz = this.getActivePlayerZ();
+      this.spawnBurst(px, 1.5, pz, 0xff6b2b, 18, 16, 0.75, 1.5);
+      this.audio.playExplosion(true);
+      this.showToast('WASTED — Respawning at Alpine Garage...', 'warn');
+    }
+  }
+
+  // =========================================================================
+  // MAIN SIMULATION LOOP (60FPS GPU / afterDraw PACED ON SOFTWARE WEBGL)
+  // =========================================================================
+
+  private tick = (): void => {
+    if (this.disposed) return;
+
+    const now = performance.now();
+    const rawDt = (now - this.lastTimestamp) / 1000;
+    this.lastTimestamp = now;
+    const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+    this.updateScene(dt);
+    this.renderer.render(this.scene, this.camera);
+
+    if (this.isSoftwareGl) {
+      this.afterDraw(this.tick);
+    } else {
+      this.frameId = requestAnimationFrame(this.tick);
+    }
+  };
+
+  private afterDraw(cb: () => void): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.disposed) return;
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.frameId = window.setTimeout(cb, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 5);
+  }
+
+  private updateScene(dt: number): void {
+    // Animate snow flurries & water ripple drift even on title screen
+    this.updateAtmosphere(dt);
+
+    if (this.mode === 'title') {
+      this.titleOrbitAngle += dt * 0.14;
+      const radius = 56;
+      const focusX = this.builtMap.id === 'bow_valley' ? -4 : 0;
+      const focusZ = this.builtMap.id === 'bow_valley' ? 8 : 0;
+      this.camera.position.set(
+        focusX + Math.cos(this.titleOrbitAngle) * radius,
+        32,
+        focusZ + Math.sin(this.titleOrbitAngle) * radius,
+      );
+      this.camera.lookAt(focusX, 2, focusZ);
+      this.sunLight.position.set(focusX + 45, 72, focusZ + 32);
+      this.sunLight.target.position.set(focusX, 0, focusZ);
+      return;
+    }
+
+    if (this.paused) return;
+
+    // Brief tactile hitstop freeze on heavy kills
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer -= dt;
+      return;
+    }
+
+    if (this.activeToast) {
+      this.activeToast.timer -= dt;
+      if (this.activeToast.timer <= 0) this.activeToast = null;
+    }
+
+    if (this.isWrecked) {
+      this.wreckTimer -= dt;
+      this.updateParticles(dt);
+      this.audio.updateContinuous(0, 0, false, false);
+      if (this.wreckTimer <= 0) {
+        this.isWrecked = false;
+        this.isOnFoot = false;
+        this.onFootRig.root.visible = false;
+        this.recomputePlayerStats(true);
+        this.physics.reset(this.builtMap.garagePos[0], this.builtMap.garagePos[1] + 8, 0);
+        this.showToast('Discharged at Alpine Garage — Wanted Stars Cleared', 'info');
+      }
+      this.emitHudThrottled(dt);
+      return;
+    }
+
+    const spec = getVehicleSpec(this.save.equippedVehicle);
+    let isBoosting = false;
+
+    if (this.isOnFoot) {
+      // Gently coast parked vehicle to a stop while player walks on foot
+      this.physics.vx *= Math.exp(-4.5 * dt);
+      this.physics.vz *= Math.exp(-4.5 * dt);
+      this.physics.x += this.physics.vx * dt;
+      this.physics.z += this.physics.vz * dt;
+      this.physics.speed = Math.hypot(this.physics.vx, this.physics.vz);
+      this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
+      this.vehicleRig.boostFlameLeft.visible = false;
+      this.vehicleRig.boostFlameRight.visible = false;
+      this.vehicleRig.brakeLights.emissiveIntensity = 0.45;
+      this.audio.updateContinuous(0, 0, false, false);
+
+      this.updateOnFootMovementAndCombat(dt);
+    } else {
+      // 1. Read keyboard driving inputs
+      const throttle =
+        (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
+        (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+      const steer =
+        (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) -
+        (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0);
+      const handbrake = this.keys.has('Space');
+      const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+
+      const input: VehicleInput = { throttle, steer, handbrake, boost };
+
+      // 2. Step core vehicle physics & drift combo calculation
+      const physRes = this.physics.step(
+        dt,
+        input,
+        spec,
+        this.save.upgrades,
+        this.builtMap.colliders,
+        this.builtMap.riverBands,
+        this.builtMap.worldRadius,
+      );
+      isBoosting = physRes.isBoosting;
+
+      if (physRes.collided && physRes.impactSpeed > 7) {
+        this.audio.playImpact(Math.min(1, physRes.impactSpeed / 26));
+        this.shakeIntensity = Math.max(this.shakeIntensity, Math.min(0.75, physRes.impactSpeed * 0.025));
+        this.spawnBurst(this.physics.x, 0.9, this.physics.z, 0xf2c572, 6, 9, 0.35, 0.7);
+        if (physRes.impactSpeed > 15) {
+          this.damagePlayer((physRes.impactSpeed - 12) * 1.1);
+        }
+      }
+
+      if (physRes.comboTierUp) {
+        this.audio.playComboChime(physRes.comboTierUp);
+      }
+
+      if (physRes.driftLost) {
+        this.showToast('Drift combo broken on impact!', 'warn');
+      } else if (physRes.driftBanked) {
+        const ev = physRes.driftBanked;
+        this.save.cash += ev.cashEarned;
+        this.save.totalDriftEarned += ev.cashEarned;
+        if (ev.points > this.save.bestDriftCombo) {
+          this.save.bestDriftCombo = ev.points;
+        }
+        if (this.activeJob && this.activeJob.spec.kind === 'drift_trial') {
+          this.activeJob.driftAccumulated += ev.points;
+          this.activeJob.progress = Math.min(this.activeJob.spec.targetCount, this.activeJob.driftAccumulated);
+        }
+        this.audio.playCashReward();
+        this.showToast(
+          `Drift Banked: ${ev.points.toLocaleString()} pts (${ev.peakAngleDeg}° · ${ev.durationSec}s) +${ev.cashEarned} Silver`,
+          'cash',
+        );
+        this.commitSave();
+      }
+
+      // 3. Apply vehicle transforms, wheel rotation, steering, body roll/pitch, flames & skid marks
+      this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
+      this.vehicleRig.root.rotation.y = this.physics.heading;
+      this.vehicleRig.bodyGroup.rotation.z = this.physics.bodyRoll;
+      this.vehicleRig.bodyGroup.rotation.x = this.physics.bodyPitch;
+
+      for (const pivot of this.vehicleRig.frontWheelPivots) {
+        pivot.rotation.y = this.physics.steerAngle;
+      }
+      for (const wheel of this.vehicleRig.wheelMeshes) {
+        wheel.rotation.x = -this.physics.wheelSpin;
+      }
+
+      const isBraking = throttle < 0 || handbrake;
+      this.vehicleRig.brakeLights.emissiveIntensity = isBraking ? 2.4 : 0.45;
+      this.vehicleRig.boostFlameLeft.visible = physRes.isBoosting;
+      this.vehicleRig.boostFlameRight.visible = physRes.isBoosting;
+      if (physRes.isBoosting) {
+        const flicker = 0.85 + Math.random() * 0.45;
+        this.vehicleRig.boostFlameLeft.scale.set(1, 1, flicker);
+        this.vehicleRig.boostFlameRight.scale.set(1, 1, flicker);
+      }
+
+      if (physRes.skidIntensity > 0.15) {
+        this.skidSpawnAccum += dt;
+        if (this.skidSpawnAccum >= 0.055) {
+          this.skidSpawnAccum = 0;
+          this.spawnSkidMarks(physRes.skidIntensity);
+        }
+      }
+
+      const speedNorm = Math.min(1, this.physics.speed / (spec.topSpeed * 1.25));
+      this.audio.updateContinuous(speedNorm, physRes.skidIntensity, physRes.isBoosting, true);
+
+      // 4. Roof turret auto-aim toward closest hostile enemy, police, or barricade
+      this.updateTurretAndWeapons(dt);
+    }
+
+    // 5. Update GTA ambient traffic, police chases, Op enemies, projectiles, jobs & particles
+    this.updateTrafficAndPolice(dt);
+    this.updateEnemies(dt);
+    this.updateProjectiles(dt);
+    this.updateJobsAndBarricades(dt);
+    this.updateParticles(dt);
+    this.updateCompassAndBeacon(dt);
+
+    // 6. Smooth damped camera (Isometric vs GTA Third-Person Chase View)
+    const activeX = this.getActivePlayerX();
+    const activeZ = this.getActivePlayerZ();
+    const activeHeading = this.getActivePlayerHeading();
+
+    let desiredCamX: number;
+    let desiredCamY: number;
+    let desiredCamZ: number;
+    let lookX = activeX;
+    let lookY = this.isOnFoot ? 1.5 : 1.2;
+    let lookZ = activeZ;
+
+    if (this.cameraMode === 'chase') {
+      // Classic GTA 3D behind-the-bumper / over-the-shoulder chase camera
+      const backDist = this.isOnFoot ? 11.5 : 17.5 + (isBoosting ? 1.8 : 0);
+      const fx = -Math.sin(activeHeading);
+      const fz = -Math.cos(activeHeading);
+      desiredCamX = activeX - fx * backDist;
+      desiredCamY = this.isOnFoot ? 6.2 : 8.2;
+      desiredCamZ = activeZ - fz * backDist;
+      lookX = activeX + fx * (this.isOnFoot ? 4.5 : 7.5);
+      lookZ = activeZ + fz * (this.isOnFoot ? 4.5 : 7.5);
+    } else {
+      const leadX = this.isOnFoot ? 0 : this.physics.vx * 0.34;
+      const leadZ = this.isOnFoot ? 0 : this.physics.vz * 0.34;
+      const isoDist = this.isOnFoot ? 21 : 36;
+      const isoH = this.isOnFoot ? 21 : 34 + (isBoosting ? 1.8 : 0);
+      desiredCamX = activeX + leadX + isoDist;
+      desiredCamY = isoH;
+      desiredCamZ = activeZ + leadZ + isoDist;
+      lookX = activeX + leadX * 0.45;
+      lookZ = activeZ + leadZ * 0.45;
+    }
+
+    const damp = 1 - Math.exp(-6.5 * dt);
+    this.camera.position.x += (desiredCamX - this.camera.position.x) * damp;
+    this.camera.position.y += (desiredCamY - this.camera.position.y) * damp;
+    this.camera.position.z += (desiredCamZ - this.camera.position.z) * damp;
+
+    const targetFov = this.cameraMode === 'chase' ? (isBoosting ? 54 : 46) : isBoosting ? 29.8 : 27;
+    if (Math.abs(this.camera.fov - targetFov) > 0.04) {
+      this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-7 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.shakeIntensity > 0.01) {
+      shakeX = (Math.random() - 0.5) * this.shakeIntensity * 1.4;
+      shakeY = (Math.random() - 0.5) * this.shakeIntensity * 1.0;
+      this.shakeIntensity *= Math.exp(-8.5 * dt);
+    } else {
+      this.shakeIntensity = 0;
+    }
+
+    this.camera.lookAt(lookX + shakeX, lookY + shakeY, lookZ);
+
+    // Keep tight shadow frustum centered around active player
+    this.sunLight.position.set(activeX + 45, 72, activeZ + 32);
+    this.sunLight.target.position.set(activeX, 0, activeZ);
+
+    this.emitHudThrottled(dt);
+  }
+
+  private updateOnFootMovementAndCombat(dt: number): void {
+    if (this.onFootFireCooldown > 0) this.onFootFireCooldown = Math.max(0, this.onFootFireCooldown - dt);
+    if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+
+    if (this.reloadTimer > 0) {
+      this.reloadTimer -= dt;
+      if (this.reloadTimer <= 0) {
+        this.reloadTimer = 0;
+        const spec = getOnFootWeaponSpec(this.save.equippedOnFootWeapon);
+        this.onFootAmmoMap[spec.id] = spec.magSize;
+        this.audio.playComboChime(2);
+      }
+    }
+
+    const forwardInput =
+      (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
+      (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const rightInput =
+      (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
+      (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+
+    let moveX = 0;
+    let moveZ = 0;
+    if (this.cameraMode === 'chase') {
+      // Turn & walk relative to character facing
+      if (rightInput !== 0) {
+        this.footHeading -= rightInput * 3.1 * dt;
+      }
+      moveX = -Math.sin(this.footHeading) * forwardInput;
+      moveZ = -Math.cos(this.footHeading) * forwardInput;
+    } else {
+      // Screen-aligned isometric WASD directional movement
+      moveX = (rightInput - forwardInput) * 0.7071;
+      moveZ = (-rightInput - forwardInput) * 0.7071;
+    }
+
+    const mag = Math.hypot(moveX, moveZ);
+    const isSprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const moveSpeed = isSprinting ? 13.8 : 8.6;
+
+    if (mag > 0.05) {
+      moveX /= mag;
+      moveZ /= mag;
+      if (this.cameraMode === 'iso') {
+        const targetYaw = Math.atan2(-moveX, -moveZ);
+        let diff = targetYaw - this.footHeading;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.footHeading += diff * Math.min(1, 14 * dt);
+      }
+    }
+
+    // Spacebar tactical dodge roll burst
+    if (this.keys.has('Space') && this.dodgeCooldown <= 0 && mag > 0.05) {
+      this.dodgeCooldown = 0.85;
+      this.dodgeVelX = moveX * 22;
+      this.dodgeVelZ = moveZ * 22;
+      this.spawnBurst(this.footX, 0.4, this.footZ, 0xd8e3ea, 4, 5, 0.25, 0.55);
+    }
+
+    this.dodgeVelX *= Math.exp(-7.5 * dt);
+    this.dodgeVelZ *= Math.exp(-7.5 * dt);
+
+    let nextX = this.footX + (moveX * moveSpeed + this.dodgeVelX) * dt;
+    let nextZ = this.footZ + (moveZ * moveSpeed + this.dodgeVelZ) * dt;
+
+    // Collide against buildings & houses
+    const playerR = 0.85;
+    for (const box of this.builtMap.colliders) {
+      const closestX = Math.max(box.minX, Math.min(nextX, box.maxX));
+      const closestZ = Math.max(box.minZ, Math.min(nextZ, box.maxZ));
+      const dx = nextX - closestX;
+      const dz = nextZ - closestZ;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < playerR * playerR && dSq > 0.00001) {
+        const d = Math.sqrt(dSq);
+        nextX += (dx / d) * (playerR - d);
+        nextZ += (dz / d) * (playerR - d);
+      }
+    }
+
+    // Keep out of deep water unless on bridge
+    for (const band of this.builtMap.riverBands) {
+      if (Math.abs(nextZ - band.z) < band.halfWidth - 1.2) {
+        const onBridge = band.bridgeXs.some((bx) => Math.abs(nextX - bx) < 7.2);
+        if (!onBridge) {
+          nextZ = band.z + (nextZ >= band.z ? band.halfWidth - 1.0 : -(band.halfWidth - 1.0));
+        }
+      }
+    }
+
+    // World radius boundary clamp
+    const distFromCenter = Math.hypot(nextX, nextZ);
+    if (distFromCenter > this.builtMap.worldRadius - 4) {
+      const k = (this.builtMap.worldRadius - 4) / distFromCenter;
+      nextX *= k;
+      nextZ *= k;
+    }
+
+    this.footX = nextX;
+    this.footZ = nextZ;
+
+    // Procedural walking animation
+    if (mag > 0.05) {
+      this.footWalkPhase += dt * (isSprinting ? 14 : 9.5);
+      const swing = Math.sin(this.footWalkPhase) * 0.62;
+      this.onFootRig.leftLeg.rotation.x = swing;
+      this.onFootRig.rightLeg.rotation.x = -swing;
+      this.onFootRig.leftArm.rotation.x = -swing * 0.7;
+      this.onFootRig.bodyPivot.position.y = Math.abs(Math.sin(this.footWalkPhase)) * 0.1;
+    } else {
+      this.onFootRig.leftLeg.rotation.x *= Math.exp(-10 * dt);
+      this.onFootRig.rightLeg.rotation.x *= Math.exp(-10 * dt);
+      this.onFootRig.leftArm.rotation.x *= Math.exp(-10 * dt);
+      this.onFootRig.bodyPivot.position.y *= Math.exp(-10 * dt);
+    }
+
+    this.onFootRig.root.position.set(this.footX, 0, this.footZ);
+    this.onFootRig.root.rotation.y = this.footHeading;
+
+    if (this.keys.has('KeyF') || this.pointerDown) {
+      this.fireOnFootWeapon();
+    }
+  }
+
+  private updateTrafficAndPolice(dt: number): void {
+    const px = this.getActivePlayerX();
+    const pz = this.getActivePlayerZ();
+    const loop = this.builtMap.patrolLoop;
+    const nowSec = performance.now() * 0.001;
+
+    // Wanted level police spawn & cooldown decay
+    if (this.wantedLevel > 0) {
+      const activePolice = this.trafficCars.filter((c) => c.isPolice);
+      const desiredPolice = Math.min(4, this.wantedLevel);
+      this.policeSpawnCooldown -= dt;
+      if (activePolice.length < desiredPolice && this.policeSpawnCooldown <= 0) {
+        this.spawnPoliceInterceptor();
+        this.policeSpawnCooldown = 4.5;
+      }
+
+      const policeNear = activePolice.some((c) => Math.hypot(c.x - px, c.z - pz) < 62);
+      if (policeNear) {
+        this.wantedDecayTimer = Math.min(24, this.wantedDecayTimer + dt * 0.5);
+      } else {
+        this.wantedDecayTimer -= dt;
+        if (this.wantedDecayTimer <= 0) {
+          this.wantedLevel = Math.max(0, this.wantedLevel - 1);
+          this.wantedDecayTimer = this.wantedLevel > 0 ? 14 : 0;
+          if (this.wantedLevel === 0) {
+            this.clearWantedLevel();
+            this.showToast('Police Pursuit Evaded — Wanted Stars Cleared', 'cash');
+          }
+        }
+      }
+    }
+
+    for (let i = this.trafficCars.length - 1; i >= 0; i--) {
+      const tc = this.trafficCars[i];
+      if (tc.hp <= 0) {
+        this.scene.remove(tc.rig.group);
+        this.spawnBurst(tc.x, 1.4, tc.z, 0xff7b29, 14, 15, 0.65, 1.35);
+        this.audio.playExplosion(false);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.55);
+        if (tc.isPolice) {
+          this.save.cash += 150;
+          this.save.rep += 15;
+          this.addWantedStar(1, 'Police Interceptor Wrecked!');
+        } else {
+          this.addWantedStar(1, 'Civilian Vehicle Destroyed!');
+        }
+        this.trafficCars.splice(i, 1);
+        this.commitSave();
+        continue;
+      }
+
+      if (tc.isPolice) {
+        // Flash GTA red/blue lightbar
+        const flashA = Math.sin(nowSec * 16 + i) > 0;
+        if (tc.rig.sirenRed) tc.rig.sirenRed.emissiveIntensity = flashA ? 2.8 : 0.25;
+        if (tc.rig.sirenBlue) tc.rig.sirenBlue.emissiveIntensity = flashA ? 0.25 : 2.8;
+
+        const dx = px - tc.x;
+        const dz = pz - tc.z;
+        const dist = Math.hypot(dx, dz) || 0.001;
+        tc.heading = Math.atan2(-dx, -dz);
+        if (dist > 11) {
+          tc.x += (dx / dist) * tc.speed * dt;
+          tc.z += (dz / dist) * tc.speed * dt;
+        }
+        // Police fire at Wanted Level 2+
+        if (this.wantedLevel >= 2 && dist < 48) {
+          tc.fireCooldown -= dt;
+          if (tc.fireCooldown <= 0) {
+            tc.fireCooldown = Math.max(1.1, 2.3 - this.wantedLevel * 0.22);
+            const mat = new THREE.MeshBasicMaterial({ color: 0x5ec8f2 });
+            const mesh = new THREE.Mesh(this.projectileGeo, mat);
+            mesh.position.set(tc.x, 1.5, tc.z);
+            this.scene.add(mesh);
+            this.projectiles.push({
+              mesh,
+              x: tc.x,
+              y: 1.5,
+              z: tc.z,
+              vx: (dx / dist) * 44,
+              vz: (dz / dist) * 44,
+              damage: 7 + this.wantedLevel,
+              splashRadius: 0,
+              slowDuration: 0,
+              life: 1.6,
+              fromPlayer: false,
+              color: 0x5ec8f2,
+            });
+          }
+        }
+      } else if (loop.length >= 2) {
+        // Civilian street cruiser following avenue loop
+        const wp = loop[tc.patrolIndex % loop.length];
+        const dx = wp[0] - tc.x;
+        const dz = wp[1] - tc.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 7) {
+          tc.patrolIndex = (tc.patrolIndex + 1) % loop.length;
+        } else {
+          tc.heading = Math.atan2(-dx, -dz);
+          tc.x += (dx / d) * tc.speed * dt;
+          tc.z += (dz / d) * tc.speed * dt;
+        }
+      }
+
+      tc.rig.group.position.set(tc.x, 0, tc.z);
+      tc.rig.group.rotation.y = tc.heading;
+
+      // Player vehicle collision with street traffic / police
+      if (!this.isOnFoot) {
+        const dx = this.physics.x - tc.x;
+        const dz = this.physics.z - tc.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 3.6 && d > 0.01) {
+          const push = (3.6 - d) * 0.65;
+          const nx = dx / d;
+          const nz = dz / d;
+          this.physics.x += nx * push;
+          this.physics.z += nz * push;
+          tc.x -= nx * push * 0.6;
+          tc.z -= nz * push * 0.6;
+          if (this.physics.speed > 13) {
+            tc.hp -= 24;
+            this.audio.playImpact(0.7);
+            this.spawnBurst(tc.x, 1.0, tc.z, 0xffc864, 6, 9, 0.32, 0.7);
+            if (!tc.isPolice && this.wantedLevel === 0) {
+              this.addWantedStar(1, 'Hit & Run — Police Dispatched!');
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private updateAtmosphere(dt: number): void {
+    // Scroll water texture subtly
+    if (this.builtMap.waterMesh) {
+      const mat = this.builtMap.waterMesh.material as THREE.MeshStandardMaterial;
+      if (mat.map) {
+        mat.map.offset.x += dt * 0.06;
+      }
+    }
+
+    // Spin Navy Pier Ferris Wheel gently when in Chicago 312
+    const wheel = this.builtMap.root.getObjectByName('ferrisWheelSpinner');
+    if (wheel) {
+      wheel.rotation.z += dt * 0.32;
+    }
+
+    // Gentle snow flurries centered near player
+    const pos = this.snowPoints.geometry.attributes.position as THREE.BufferAttribute;
+    const cx = this.mode === 'title' ? 0 : this.physics.x;
+    const cz = this.mode === 'title' ? 0 : this.physics.z;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i) + dt * 1.4;
+      let y = pos.getY(i) - dt * 4.2;
+      let z = pos.getZ(i) + dt * 0.6;
+      if (y < 0) {
+        y = 38 + Math.random() * 8;
+        x = cx + (Math.random() - 0.5) * 160;
+        z = cz + (Math.random() - 0.5) * 160;
+      }
+      pos.setXYZ(i, x, y, z);
+    }
+    pos.needsUpdate = true;
+  }
+
+  private updateTurretAndWeapons(dt: number): void {
+    if (this.weaponCooldown > 0) {
+      this.weaponCooldown = Math.max(0, this.weaponCooldown - dt);
+    }
+
+    // Find closest enemy or barricade within 75 units for smooth auto-assist turret tracking
+    let targetX: number | null = null;
+    let targetZ: number | null = null;
+    let bestDist = 78;
+
+    for (const e of this.enemies) {
+      const d = Math.hypot(e.x - this.physics.x, e.z - this.physics.z);
+      if (d < bestDist) {
+        bestDist = d;
+        targetX = e.x;
+        targetZ = e.z;
+      }
+    }
+    if (targetX === null) {
+      for (const b of this.barricades) {
+        const d = Math.hypot(b.x - this.physics.x, b.z - this.physics.z);
+        if (d < bestDist) {
+          bestDist = d;
+          targetX = b.x;
+          targetZ = b.z;
+        }
+      }
+    }
+
+    let desiredLocalYaw = 0;
+    if (targetX !== null && targetZ !== null) {
+      const worldYaw = Math.atan2(-(targetX - this.physics.x), -(targetZ - this.physics.z));
+      desiredLocalYaw = worldYaw - this.physics.heading;
+    }
+    // Shortest angle wrap
+    let diff = desiredLocalYaw - this.vehicleRig.turretPivot.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.vehicleRig.turretPivot.rotation.y += diff * Math.min(1, 12 * dt);
+
+    if (this.keys.has('KeyF') || this.pointerDown) {
+      this.firePlayerWeapon();
+    }
+  }
+
+  private updateEnemies(dt: number): void {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.hp <= 0) {
+        this.enemies.splice(i, 1);
+        continue;
+      }
+
+      // Hit flash decay
+      if (e.hitFlashTimer > 0) {
+        e.hitFlashTimer -= dt;
+        if (e.hitFlashTimer <= 0) {
+          e.bundle.bodyMat.emissive.setHex(0x000000);
+          e.bundle.bodyMat.emissiveIntensity = 0;
+        }
+      }
+
+      if (e.slowTimer > 0) {
+        e.slowTimer -= dt;
+      }
+      const speedMult = e.slowTimer > 0 ? 0.42 : 1.0;
+
+      const dxToPlayer = this.getActivePlayerX() - e.x;
+      const dzToPlayer = this.getActivePlayerZ() - e.z;
+      const distToPlayer = Math.hypot(dxToPlayer, dzToPlayer) || 0.001;
+
+      // Movement AI by archetype
+      if (e.kind === 'convoy') {
+        const wp = this.builtMap.patrolLoop[e.patrolIndex % this.builtMap.patrolLoop.length];
+        const dx = wp[0] - e.x;
+        const dz = wp[1] - e.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 8) {
+          e.patrolIndex = (e.patrolIndex + 1) % this.builtMap.patrolLoop.length;
+        } else {
+          const desiredAngle = Math.atan2(-dx, -dz);
+          e.heading = desiredAngle;
+          e.x += (dx / d) * e.speed * speedMult * dt;
+          e.z += (dz / d) * e.speed * speedMult * dt;
+        }
+      } else if (e.kind === 'interceptor' || e.kind === 'drone' || e.kind === 'boss') {
+        const desiredDist = e.kind === 'boss' ? 28 : 20;
+        const desiredAngle = Math.atan2(-dxToPlayer, -dzToPlayer);
+        e.heading = desiredAngle;
+        if (distToPlayer > desiredDist) {
+          e.x += (dxToPlayer / distToPlayer) * e.speed * speedMult * dt;
+          e.z += (dzToPlayer / distToPlayer) * e.speed * speedMult * dt;
+        } else if (e.kind === 'drone') {
+          // Orbit strafe
+          e.x += (-dzToPlayer / distToPlayer) * e.speed * 0.65 * speedMult * dt;
+          e.z += (dxToPlayer / distToPlayer) * e.speed * 0.65 * speedMult * dt;
+        }
+      }
+
+      e.bundle.group.position.set(e.x, e.kind === 'drone' ? Math.sin(performance.now() * 0.004 + e.id) * 0.35 : 0, e.z);
+      if (e.kind !== 'jammer') {
+        e.bundle.group.rotation.y = e.heading;
+      }
+
+      // Attack with clear windup telegraph ring
+      const attackRange = e.kind === 'boss' ? 68 : 54;
+      if (distToPlayer < attackRange) {
+        e.fireCooldown -= dt * speedMult;
+        const ringMat = e.bundle.telegraphRing.material as THREE.MeshBasicMaterial;
+        if (e.fireCooldown <= 0.65 && e.fireCooldown > 0) {
+          // Visible windup telegraph expanding glow before shot
+          const charge = 1 - e.fireCooldown / 0.65;
+          ringMat.opacity = 0.25 + charge * 0.65;
+          e.bundle.telegraphRing.scale.setScalar(0.8 + charge * 0.45);
+        } else {
+          ringMat.opacity = 0;
+        }
+
+        if (e.fireCooldown <= 0) {
+          e.fireCooldown = e.kind === 'boss' ? 1.55 : e.kind === 'jammer' ? 2.4 : 2.1;
+          ringMat.opacity = 0;
+          this.fireEnemyProjectile(e, dxToPlayer / distToPlayer, dzToPlayer / distToPlayer);
+        }
+      } else {
+        (e.bundle.telegraphRing.material as THREE.MeshBasicMaterial).opacity = 0;
+      }
+
+      // Ram collision with player vehicle
+      if (distToPlayer < e.radius + 1.8) {
+        const push = (e.radius + 1.8 - distToPlayer) * 0.6;
+        const nx = dxToPlayer / distToPlayer;
+        const nz = dzToPlayer / distToPlayer;
+        this.physics.x += nx * push;
+        this.physics.z += nz * push;
+        if (this.physics.speed > 14) {
+          const ramDmg = this.save.equippedVehicle === 'stampede_rig' ? 32 : 16;
+          this.damageEnemy(e, ramDmg, 0);
+          this.damagePlayer(8);
+          this.physics.vx *= 0.6;
+          this.physics.vz *= 0.6;
+        }
+      }
+    }
+  }
+
+  private fireEnemyProjectile(e: ActiveEnemy, dirX: number, dirZ: number): void {
+    const isBoss = e.kind === 'boss';
+    const spreadAngles = isBoss ? [-0.22, 0, 0.22] : [0];
+    const baseAngle = Math.atan2(dirX, dirZ);
+
+    for (const offset of spreadAngles) {
+      const a = baseAngle + offset;
+      const vx = Math.sin(a) * (isBoss ? 46 : 42);
+      const vz = Math.cos(a) * (isBoss ? 46 : 42);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xff4b3a });
+      const mesh = new THREE.Mesh(this.projectileGeo, mat);
+      mesh.scale.setScalar(isBoss ? 1.45 : 1.05);
+      mesh.position.set(e.x, 1.8, e.z);
+      this.scene.add(mesh);
+      this.projectiles.push({
+        mesh,
+        x: e.x,
+        y: 1.8,
+        z: e.z,
+        vx,
+        vz,
+        damage: isBoss ? 18 : 11,
+        splashRadius: 0,
+        slowDuration: 0,
+        life: 1.85,
+        fromPlayer: false,
+        color: 0xff4b3a,
+      });
+    }
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      p.mesh.position.set(p.x, p.y, p.z);
+
+      let remove = p.life <= 0;
+
+      if (!remove && p.fromPlayer) {
+        // Check enemy hits
+        for (const e of this.enemies) {
+          if (e.hp <= 0) continue;
+          if (Math.hypot(e.x - p.x, e.z - p.z) < e.radius + 0.8) {
+            if (p.splashRadius > 0) {
+              this.spawnBurst(p.x, 1.4, p.z, p.color, 12, 14, 0.48, 1.3);
+              this.audio.playExplosion(false);
+              for (const other of this.enemies) {
+                if (Math.hypot(other.x - p.x, other.z - p.z) <= p.splashRadius + other.radius) {
+                  this.damageEnemy(other, p.damage, p.slowDuration);
+                }
+              }
+            } else {
+              this.spawnBurst(p.x, 1.5, p.z, p.color, 5, 10, 0.25, 0.8);
+              this.damageEnemy(e, p.damage, p.slowDuration);
+            }
+            remove = true;
+            break;
+          }
+        }
+
+        // Check traffic & police cruiser hits
+        if (!remove) {
+          for (const tc of this.trafficCars) {
+            if (tc.hp <= 0) continue;
+            if (Math.hypot(tc.x - p.x, tc.z - p.z) < 2.6) {
+              tc.hp -= p.damage;
+              this.spawnBurst(p.x, 1.3, p.z, p.color, 6, 10, 0.28, 0.85);
+              if (p.splashRadius > 0) {
+                this.audio.playExplosion(false);
+                for (const other of this.enemies) {
+                  if (Math.hypot(other.x - p.x, other.z - p.z) <= p.splashRadius + other.radius) {
+                    this.damageEnemy(other, p.damage, p.slowDuration);
+                  }
+                }
+              }
+              remove = true;
+              break;
+            }
+          }
+        }
+
+        // Check barricade hits during Avalanche Clear job
+        if (!remove) {
+          for (let j = this.barricades.length - 1; j >= 0; j--) {
+            const b = this.barricades[j];
+            if (Math.hypot(b.x - p.x, b.z - p.z) < 2.8) {
+              b.hp -= p.damage;
+              this.spawnBurst(p.x, 1.2, p.z, 0xaad4e6, 6, 10, 0.35, 0.9);
+              remove = true;
+              if (b.hp <= 0) {
+                this.destroyBarricade(j);
+              }
+              break;
+            }
+          }
+        }
+      } else if (!remove && !p.fromPlayer) {
+        const hitR = this.isOnFoot ? 1.45 : 2.2;
+        if (Math.hypot(this.getActivePlayerX() - p.x, this.getActivePlayerZ() - p.z) < hitR) {
+          this.damagePlayer(p.damage);
+          this.spawnBurst(p.x, 1.3, p.z, 0xff5a36, 6, 9, 0.3, 0.85);
+          remove = true;
+        }
+      }
+
+      if (remove) {
+        this.scene.remove(p.mesh);
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private destroyBarricade(index: number): void {
+    const b = this.barricades[index];
+    this.scene.remove(b.mesh);
+    this.barricades.splice(index, 1);
+    this.spawnBurst(b.x, 1.4, b.z, 0xcce8f5, 12, 14, 0.55, 1.2);
+    this.audio.playExplosion(false);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.45);
+    if (this.activeJob && this.activeJob.spec.kind === 'barricade_clear') {
+      this.activeJob.progress++;
+    }
+  }
+
+  private updateJobsAndBarricades(dt: number): void {
+    // Allow smashing barricades by ramming them with vehicle
+    for (let j = this.barricades.length - 1; j >= 0; j--) {
+      const b = this.barricades[j];
+      if (Math.hypot(this.physics.x - b.x, this.physics.z - b.z) < 3.4) {
+        this.destroyBarricade(j);
+      }
+    }
+
+    if (!this.activeJob) return;
+
+    this.activeJob.timeRemaining -= dt;
+    if (this.activeJob.timeRemaining <= 0) {
+      const title = this.activeJob.spec.title;
+      this.clearMissions();
+      this.showToast(`Job Expired: ${title}`, 'warn');
+      return;
+    }
+
+    // Check waypoint arrival for Delivery / Courier jobs
+    if (
+      (this.activeJob.spec.kind === 'delivery' || this.activeJob.spec.kind === 'courier') &&
+      this.activeJob.targetPos
+    ) {
+      const d = Math.hypot(
+        this.physics.x - this.activeJob.targetPos[0],
+        this.physics.z - this.activeJob.targetPos[1],
+      );
+      if (d < 7.2) {
+        this.activeJob.progress++;
+        this.audio.playComboChime(this.activeJob.progress + 1);
+        this.spawnBurst(this.activeJob.targetPos[0], 1.5, this.activeJob.targetPos[1], 0xf5b041, 10, 11, 0.5, 1.0);
+        if (this.activeJob.progress < this.activeJob.spec.targetCount) {
+          const next = this.pickFarWaypoint(this.activeJob.targetPos);
+          this.activeJob.targetPos = next;
+          this.objectiveBeacon.position.set(next[0], 0, next[1]);
+        }
+      }
+    }
+
+    // Also include live unbanked drift score toward drift trial completion
+    if (this.activeJob.spec.kind === 'drift_trial') {
+      const liveTotal = this.activeJob.driftAccumulated + Math.round(this.physics.driftScore * this.physics.driftMultiplier);
+      this.activeJob.progress = Math.min(this.activeJob.spec.targetCount, liveTotal);
+    }
+
+    // Complete job when target met
+    if (this.activeJob.progress >= this.activeJob.spec.targetCount) {
+      const rewardCash = this.activeJob.spec.rewardCash;
+      const rewardRep = this.activeJob.spec.rewardRep;
+      const title = this.activeJob.spec.title;
+      this.save.cash += rewardCash;
+      this.save.rep += rewardRep;
+      this.save.jobsCompleted++;
+      this.clearMissions();
+      this.audio.playCashReward();
+      this.showToast(`Job Complete: ${title} (+${rewardCash} Silver · +${rewardRep} Rep)`, 'cash');
+      this.commitSave();
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.life -= dt;
+      if (pt.life <= 0) {
+        this.scene.remove(pt.mesh);
+        (pt.mesh.material as THREE.Material).dispose();
+        this.particles.splice(i, 1);
+        continue;
+      }
+      pt.vy -= pt.gravity * dt;
+      pt.mesh.position.x += pt.vx * dt;
+      pt.mesh.position.y = Math.max(0.1, pt.mesh.position.y + pt.vy * dt);
+      pt.mesh.position.z += pt.vz * dt;
+      const t = 1 - pt.life / pt.maxLife;
+      const s = pt.scaleStart + (pt.scaleEnd - pt.scaleStart) * t;
+      pt.mesh.scale.setScalar(s);
+      (pt.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+    }
+
+    for (let i = this.skidMarks.length - 1; i >= 0; i--) {
+      const s = this.skidMarks[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        this.scene.remove(s.mesh);
+        (s.mesh.material as THREE.Material).dispose();
+        this.skidMarks.splice(i, 1);
+      } else if (s.life < 1.2) {
+        (s.mesh.material as THREE.MeshBasicMaterial).opacity = (s.life / 1.2) * 0.4;
+      }
+    }
+  }
+
+  private updateCompassAndBeacon(dt: number): void {
+    if (this.objectiveBeacon.visible) {
+      const diamond = this.objectiveBeacon.getObjectByName('beaconDiamond');
+      if (diamond) {
+        diamond.rotation.y += dt * 2.2;
+        diamond.position.y = 4.5 + Math.sin(performance.now() * 0.004) * 0.6;
+      }
+    }
+
+    const navTarget = this.getPrimaryTargetCoords();
+    if (navTarget) {
+      const px = this.getActivePlayerX();
+      const pz = this.getActivePlayerZ();
+      this.compassArrow.visible = true;
+      this.compassArrow.position.set(px, 0.2, pz);
+      const yaw = Math.atan2(-(navTarget[0] - px), -(navTarget[1] - pz));
+      this.compassArrow.rotation.y = yaw;
+    } else {
+      this.compassArrow.visible = false;
+    }
+  }
+
+  private getPrimaryTargetCoords(): [number, number] | null {
+    if (this.activeJob?.targetPos) return this.activeJob.targetPos;
+    if (this.barricades.length > 0) {
+      let best = this.barricades[0];
+      let bestD = Infinity;
+      for (const b of this.barricades) {
+        const d = Math.hypot(b.x - this.physics.x, b.z - this.physics.z);
+        if (d < bestD) {
+          bestD = d;
+          best = b;
+        }
+      }
+      return [best.x, best.z];
+    }
+    if (this.enemies.length > 0) {
+      let best = this.enemies[0];
+      let bestD = Infinity;
+      for (const e of this.enemies) {
+        const d = Math.hypot(e.x - this.physics.x, e.z - this.physics.z);
+        if (d < bestD) {
+          bestD = d;
+          best = e;
+        }
+      }
+      return [best.x, best.z];
+    }
+    return null;
+  }
+
+  // =========================================================================
+  // HUD SNAPSHOT EMITTER (THROTTLED ~16Hz SO REACT NEVER STALLS WEBGL)
+  // =========================================================================
+
+  private emitHudThrottled(dt: number): void {
+    this.hudEmitAccum += dt;
+    if (this.hudEmitAccum >= 0.06) {
+      this.hudEmitAccum = 0;
+      this.emitHud();
+    }
+  }
+
+  private emitHud(): void {
+    const weapon = getWeaponSpec(this.save.equippedWeapon);
+    const rateMult = 1 + (this.save.upgrades.weapon - 1) * 0.08;
+    const maxCd = weapon.fireInterval / rateMult;
+    const weaponCooldownRatio = Math.max(0, Math.min(1, 1 - this.weaponCooldown / maxCd));
+
+    const px = this.getActivePlayerX();
+    const pz = this.getActivePlayerZ();
+    const garageDist = Math.hypot(
+      px - this.builtMap.garagePos[0],
+      pz - this.builtMap.garagePos[1],
+    );
+    const nearGarage = garageDist < 12;
+    const nearVehicle = this.isOnFoot && Math.hypot(this.footX - this.physics.x, this.footZ - this.physics.z) <= 8.8;
+    const nearStealableCar =
+      this.isOnFoot &&
+      !nearVehicle &&
+      this.trafficCars.some((tc) => !tc.isPolice && Math.hypot(tc.x - this.footX, tc.z - this.footZ) <= 8.2);
+
+    const activeFootSpec = getOnFootWeaponSpec(this.save.equippedOnFootWeapon);
+    const onFootAmmo = this.onFootAmmoMap[activeFootSpec.id] ?? activeFootSpec.magSize;
+
+    let activeMission: ActiveMissionSnapshot | null = null;
+    const navTarget = this.getPrimaryTargetCoords();
+
+    if (this.activeJob) {
+      const kind = this.activeJob.spec.kind;
+      const objective =
+        kind === 'delivery'
+          ? 'Deliver supplies to beacon'
+          : kind === 'courier'
+            ? 'Reach Calgary dispatch checkpoint'
+            : kind === 'drift_trial'
+              ? 'Score chained drift points'
+              : 'Clear ice-rock barricades';
+      activeMission = {
+        kind: 'job',
+        id: this.activeJob.spec.id,
+        title: this.activeJob.spec.title,
+        objective,
+        progress: Math.round(this.activeJob.progress),
+        target: this.activeJob.spec.targetCount,
+        timeRemaining: Math.max(0, Math.ceil(this.activeJob.timeRemaining)),
+        targetX: navTarget ? navTarget[0] : null,
+        targetZ: navTarget ? navTarget[1] : null,
+      };
+    } else if (this.activeOp) {
+      activeMission = {
+        kind: 'op',
+        id: this.activeOp.spec.id,
+        title: this.activeOp.spec.title,
+        objective: 'Neutralize hostile targets',
+        progress: this.activeOp.defeated,
+        target: this.activeOp.totalTargets,
+        timeRemaining: null,
+        targetX: navTarget ? navTarget[0] : null,
+        targetZ: navTarget ? navTarget[1] : null,
+      };
+    }
+
+    const entities: MiniMapEntity[] = [
+      { x: this.builtMap.garagePos[0], z: this.builtMap.garagePos[1], kind: 'garage', label: 'Garage' },
+    ];
+    for (const lm of this.builtMap.landmarks) {
+      if (lm.label !== 'Alpine Garage') {
+        entities.push({ x: lm.x, z: lm.z, kind: 'landmark', label: lm.label });
+      }
+    }
+    if (this.activeJob?.targetPos) {
+      entities.push({ x: this.activeJob.targetPos[0], z: this.activeJob.targetPos[1], kind: 'objective' });
+    }
+    for (const b of this.barricades) {
+      entities.push({ x: b.x, z: b.z, kind: 'objective' });
+    }
+    for (const e of this.enemies) {
+      entities.push({ x: e.x, z: e.z, kind: e.kind === 'boss' ? 'boss' : 'enemy' });
+    }
+    for (const tc of this.trafficCars) {
+      if (tc.isPolice) {
+        entities.push({ x: tc.x, z: tc.z, kind: 'enemy' });
+      }
+    }
+
+    // Use scratch color reference silently to ensure clean lint
+    _colorTmp.setHex(0xffffff);
+    _vecB.set(0, 0, 0);
+
+    this.callbacks.onHudUpdate({
+      speedKmh: this.isOnFoot ? 0 : Math.round(this.physics.speed * 3.8),
+      hp: Math.round(this.playerHp),
+      maxHp: Math.round(this.playerMaxHp),
+      nitro: Math.round(this.physics.nitro),
+      isDrifting: !this.isOnFoot && this.physics.isDrifting,
+      driftScore: this.isOnFoot ? 0 : Math.round(this.physics.driftScore),
+      driftMultiplier: this.physics.driftMultiplier,
+      driftAngleDeg: Math.round(this.physics.driftAngleDeg),
+      driftDurationSec: Number(this.physics.driftDuration.toFixed(1)),
+      driftTimerRatio: Math.max(0, Math.min(1, this.physics.driftGraceTimer / this.physics.maxDriftGrace)),
+      cash: Math.round(this.save.cash),
+      rep: Math.round(this.save.rep),
+      equippedWeapon: this.save.equippedWeapon,
+      weaponCooldownRatio,
+      isOnFoot: this.isOnFoot,
+      nearVehicle,
+      nearStealableCar,
+      equippedOnFootWeapon: this.save.equippedOnFootWeapon,
+      onFootAmmo,
+      onFootMagSize: activeFootSpec.magSize,
+      isReloading: this.reloadTimer > 0,
+      hasTeflonArmour: this.save.hasTeflonArmour,
+      wantedLevel: this.wantedLevel,
+      cameraMode: this.cameraMode,
+      nearGarage,
+      playerX: px,
+      playerZ: pz,
+      playerHeading: this.getActivePlayerHeading(),
+      worldRadius: this.builtMap.worldRadius,
+      mapId: this.builtMap.id,
+      activeMission,
+      entities,
+      toast: this.activeToast
+        ? { text: this.activeToast.text, tone: this.activeToast.tone, id: this.activeToast.id }
+        : null,
+      muted: this.audio.muted,
+      isWrecked: this.isWrecked,
+    });
+  }
+
+  // =========================================================================
+  // EVENT HANDLERS & CLEAN DISPOSAL
+  // =========================================================================
+
+  private handleResize = (): void => {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+  };
+
+  private handleKeyDown = (e: KeyboardEvent): void => {
+    const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+      return;
+    }
+
+    if (
+      ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) &&
+      this.mode === 'playing' &&
+      !this.paused
+    ) {
+      e.preventDefault();
+    }
+
+    this.audio.unlock();
+    this.keys.add(e.code);
+
+    if (this.mode === 'title') {
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        this.startGame();
+      }
+      return;
+    }
+
+    // Edge-triggered gameplay shortcuts
+    if (!e.repeat) {
+      if (e.code === 'Escape') {
+        this.callbacks.onRequestModal('pause');
+      } else if (e.code === 'KeyG') {
+        this.callbacks.onRequestModal('garage');
+      } else if (e.code === 'KeyE') {
+        if (this.isOnFoot && (Math.hypot(this.footX - this.physics.x, this.footZ - this.physics.z) <= 8.8 || this.trafficCars.some((tc) => !tc.isPolice && Math.hypot(tc.x - this.footX, tc.z - this.footZ) <= 8.2))) {
+          this.toggleExitEnterVehicle();
+        } else if (this.isNearGarage()) {
+          this.callbacks.onRequestModal('garage');
+        }
+      } else if (e.code === 'KeyV' && !this.paused) {
+        this.toggleExitEnterVehicle();
+      } else if (e.code === 'KeyC' && !this.paused) {
+        this.toggleCameraMode();
+      } else if (e.code === 'KeyR' && !this.paused && this.isOnFoot) {
+        this.reloadOnFootWeapon();
+      } else if (e.code === 'KeyM') {
+        this.callbacks.onRequestModal('map');
+      } else if (!this.paused) {
+        const idxMap: Record<string, number> = {
+          Digit1: 0,
+          Digit2: 1,
+          Digit3: 2,
+          Digit4: 3,
+          Digit5: 4,
+          Digit6: 5,
+          Digit7: 6,
+          Digit8: 7,
+        };
+        if (e.code in idxMap) {
+          const idx = idxMap[e.code];
+          if (this.isOnFoot) {
+            const footWep = ON_FOOT_WEAPONS[idx];
+            if (footWep && this.save.ownedOnFootWeapons.includes(footWep.id)) {
+              this.selectOrBuyOnFootWeapon(footWep.id);
+            }
+          } else {
+            const weapon = WEAPONS[idx];
+            if (weapon && this.save.ownedWeapons.includes(weapon.id)) {
+              this.selectOrBuyWeapon(weapon.id);
+            }
+          }
+        }
+      }
+    }
+  };
+
+  private handleKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+
+  private handleBlur = (): void => {
+    this.keys.clear();
+    this.pointerDown = false;
+  };
+
+  private handlePointerDown = (e: PointerEvent): void => {
+    if (e.button === 0 && this.mode === 'playing' && !this.paused) {
+      this.audio.unlock();
+      this.pointerDown = true;
+    }
+  };
+
+  private handlePointerUp = (): void => {
+    this.pointerDown = false;
+  };
+
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+  };
+
+  private isNearGarage(): boolean {
+    return Math.hypot(this.physics.x - this.builtMap.garagePos[0], this.physics.z - this.builtMap.garagePos[1]) < 13;
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
+    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.handleBlur);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
+
+    this.particleGeo.dispose();
+    this.skidGeo.dispose();
+    this.projectileGeo.dispose();
+    this.railGeo.dispose();
+    this.textures.dispose();
+    this.audio.dispose();
+    this.renderer.dispose();
+  }
+}
+
+export { VEHICLES, WEAPONS };
