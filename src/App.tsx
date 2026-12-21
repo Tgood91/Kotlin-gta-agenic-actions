@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalgaryMapModal } from './components/CalgaryMapModal';
 import { GarageModal } from './components/GarageModal';
 import { Hud } from './components/Hud';
+import { MobileControls } from './components/MobileControls';
 import { PauseModal } from './components/PauseModal';
 import { PhotoModeOverlay } from './components/PhotoModeOverlay';
 import { TitleScreen } from './components/TitleScreen';
@@ -40,6 +41,12 @@ export default function App() {
   const [photoSettings, setPhotoSettings] = useState<PhotoSettings>(DEFAULT_PHOTO_SETTINGS);
   const [isSoftwareGl, setIsSoftwareGl] = useState(false);
   const [gitSync, setGitSync] = useState<GitHubSyncReport>(() => loadCachedGitHubSync());
+  const [touchControlsEnabled, setTouchControlsEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const mobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    return coarse || mobileUa || window.innerWidth <= 900;
+  });
 
   const modalRef = useRef<ModalType>('none');
   modalRef.current = modal;
@@ -189,6 +196,37 @@ export default function App() {
     engineRef.current?.reloadOnFootWeapon();
   }, []);
 
+  const handleCycleWeapon = useCallback(() => {
+    engineRef.current?.cycleOnFootWeapon();
+  }, []);
+
+  const handleToggleTouchControls = useCallback(() => {
+    setTouchControlsEnabled((prev) => !prev);
+  }, []);
+
+  const handleVirtualDriveInput = useCallback(
+    (partial: { throttle?: number; steer?: number; handbrake?: boolean; boost?: boolean }) => {
+      engineRef.current?.setVirtualDriveInput(partial);
+    },
+    [],
+  );
+
+  const handleVirtualMoveVector = useCallback((x: number, y: number) => {
+    engineRef.current?.setVirtualMoveVector(x, y);
+  }, []);
+
+  const handleVirtualFire = useCallback((active: boolean) => {
+    engineRef.current?.setVirtualFire(active);
+  }, []);
+
+  const handleVirtualSprint = useCallback((active: boolean) => {
+    engineRef.current?.setVirtualSprint(active);
+  }, []);
+
+  const handleVirtualDodge = useCallback(() => {
+    engineRef.current?.triggerVirtualDodge();
+  }, []);
+
   const handleRepairVehicle = useCallback(() => {
     engineRef.current?.repairVehicle();
   }, []);
@@ -289,22 +327,40 @@ export default function App() {
 
       {/* Active Playing Phone-First HUD (automatically hidden inside Photo Mode) */}
       {mode === 'playing' && modal !== 'photo' && hud && mapGeo && (
-        <Hud
-          hud={hud}
-          roads2D={mapGeo.roads2D}
-          riverBands={mapGeo.riverBands}
-          gitSync={gitSync}
-          onSyncGitHub={handleSyncGitHub}
-          onOpenGarage={openGarage}
-          onOpenMap={openMap}
-          onOpenPause={openPause}
-          onOpenPhoto={openPhoto}
-          onToggleMute={handleToggleMute}
-          onCancelMission={handleCancelMission}
-          onToggleOnFoot={handleToggleOnFoot}
-          onToggleCamera={handleToggleCamera}
-          onReloadWeapon={handleReloadWeapon}
-        />
+        <>
+          <Hud
+            hud={hud}
+            roads2D={mapGeo.roads2D}
+            riverBands={mapGeo.riverBands}
+            gitSync={gitSync}
+            onSyncGitHub={handleSyncGitHub}
+            onOpenGarage={openGarage}
+            onOpenMap={openMap}
+            onOpenPause={openPause}
+            onOpenPhoto={openPhoto}
+            onToggleMute={handleToggleMute}
+            onCancelMission={handleCancelMission}
+            onToggleOnFoot={handleToggleOnFoot}
+            onToggleCamera={handleToggleCamera}
+            onReloadWeapon={handleReloadWeapon}
+            onCycleWeapon={handleCycleWeapon}
+            touchControlsEnabled={touchControlsEnabled}
+            onToggleTouchControls={handleToggleTouchControls}
+          />
+          {modal === 'none' && touchControlsEnabled && !hud.isWrecked && (
+            <MobileControls
+              isOnFoot={hud.isOnFoot}
+              isReloading={hud.isReloading}
+              canReload={hud.onFootAmmo < hud.onFootMagSize}
+              onDriveInput={handleVirtualDriveInput}
+              onMoveVector={handleVirtualMoveVector}
+              onFire={handleVirtualFire}
+              onSprint={handleVirtualSprint}
+              onDodge={handleVirtualDodge}
+              onReload={handleReloadWeapon}
+            />
+          )}
+        </>
       )}
 
       {/* Cinematic Photo Mode Overlay */}

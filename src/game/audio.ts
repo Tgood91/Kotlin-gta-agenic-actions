@@ -190,6 +190,28 @@ export class AlpineAudioSynth {
       osc.connect(gain).connect(this.masterGain);
       osc.start(now);
       osc.stop(now + 0.1);
+    } else if (weaponId === 'stampede_3030') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.exponentialRampToValueAtTime(64, now + 0.14);
+      gain.gain.setValueAtTime(0.32, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain).connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.17);
+      if (this.noiseBuffer) {
+        const n = this.ctx.createBufferSource();
+        n.buffer = this.noiseBuffer;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.setValueAtTime(1150, now);
+        const ng = this.ctx.createGain();
+        ng.gain.setValueAtTime(0.24, now);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        n.connect(f).connect(ng).connect(this.masterGain);
+        n.start(now);
+        n.stop(now + 0.13);
+      }
     } else if (weaponId === 'mini14_223' || weaponId === 'winchesstar300') {
       osc.type = 'sawtooth';
       const startFreq = weaponId === 'winchesstar300' ? 760 : 540;

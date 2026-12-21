@@ -78,7 +78,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <span className="font-mono-num text-white">V (or E)</span>
           </div>
           <div className="flex justify-between">
-            <span>Toggle GTA Chase / Iso Camera</span>
+            <span>Switch View (Follow / Hood / Iso)</span>
             <span className="font-mono-num text-white">C</span>
           </div>
           <div className="flex justify-between">

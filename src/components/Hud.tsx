@@ -20,6 +20,9 @@ interface HudProps {
   onToggleOnFoot: () => void;
   onToggleCamera: () => void;
   onReloadWeapon: () => void;
+  onCycleWeapon: () => void;
+  touchControlsEnabled: boolean;
+  onToggleTouchControls: () => void;
 }
 
 export const Hud: React.FC<HudProps> = ({
@@ -37,6 +40,9 @@ export const Hud: React.FC<HudProps> = ({
   onToggleOnFoot,
   onToggleCamera,
   onReloadWeapon,
+  onCycleWeapon,
+  touchControlsEnabled,
+  onToggleTouchControls,
 }) => {
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [coverageOpen, setCoverageOpen] = useState(false);
@@ -97,6 +103,25 @@ export const Hud: React.FC<HudProps> = ({
       ctx.fillRect(0, toY(band.z - band.halfWidth), w, band.halfWidth * 2 * scale);
     }
 
+    if (hud.mapId === 'downtown_calgary') {
+      // Subtle Centre St (x=0) quadrant divider line + crisp NW/NE/SW/SE tags
+      ctx.strokeStyle = 'rgba(232, 155, 60, 0.28)';
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      ctx.moveTo(toX(0), 0);
+      ctx.lineTo(toX(0), h);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = 'bold 9px monospace';
+      ctx.fillStyle = 'rgba(245, 224, 179, 0.62)';
+      ctx.textAlign = 'center';
+      ctx.fillText('NW', toX(-140), toY(-140));
+      ctx.fillText('NE', toX(140), toY(-140));
+      ctx.fillText('SW', toX(-140), toY(140));
+      ctx.fillText('SE', toX(140), toY(140));
+    }
+
     ctx.fillStyle = 'rgba(216, 224, 232, 0.36)';
     for (const r of roads2D) {
       ctx.save();
@@ -143,6 +168,10 @@ export const Hud: React.FC<HudProps> = ({
 
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
   const showDriftCard = hud.driftScore > 0 && !hud.isOnFoot;
+  const calgaryQuadrant =
+    hud.mapId === 'downtown_calgary'
+      ? `${hud.playerZ < 0 ? 'N' : 'S'}${hud.playerX < 0 ? 'W' : 'E'}`
+      : null;
 
   const onMapDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     dragMapRef.current = {
@@ -342,7 +371,9 @@ export const Hud: React.FC<HudProps> = ({
             className="flex items-center justify-between gap-1 px-0.5 pb-1 cursor-grab active:cursor-grabbing text-[10px] font-mono-num text-[#9fb2bf]"
             title="Drag to move minimap"
           >
-            <span className="truncate max-w-[54px]">{mapInfo.name.split(' ')[0]}</span>
+            <span className="truncate max-w-[54px]">
+              {calgaryQuadrant ? `YYC ${calgaryQuadrant}` : mapInfo.name.split(' ')[0]}
+            </span>
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
@@ -395,8 +426,12 @@ export const Hud: React.FC<HudProps> = ({
         )}
       </div>
 
-      {/* CONTEXTUAL PROMPTS & ACTIVE MISSION (BOTTOM-LEFT, COMPACT) */}
-      <div className="fixed bottom-16 left-2.5 z-10 flex flex-col gap-1.5 max-w-[235px] pointer-events-none">
+      {/* CONTEXTUAL PROMPTS & ACTIVE MISSION (BOTTOM-LEFT, CLEARS TOUCH JOYSTICK/ARROWS) */}
+      <div
+        className={`fixed left-2.5 z-10 flex flex-col gap-1.5 max-w-[235px] pointer-events-none ${
+          touchControlsEnabled ? 'bottom-[194px]' : 'bottom-16'
+        }`}
+      >
         {hud.activeMission && (
           <div
             className="pointer-events-auto px-3 py-2 rounded-xl border border-white/12 text-[11px]"
@@ -433,7 +468,7 @@ export const Hud: React.FC<HudProps> = ({
             onClick={onToggleOnFoot}
             className="pointer-events-auto self-start px-3 py-1.5 rounded-lg bg-[#5ec8f2] text-[#11171c] text-xs font-bold cursor-pointer"
           >
-            🚗 Enter Car [V]
+            🚗 Enter Car [E/V]
           </button>
         )}
         {hud.isOnFoot && !hud.nearVehicle && hud.nearStealableCar && (
@@ -442,7 +477,7 @@ export const Hud: React.FC<HudProps> = ({
             onClick={onToggleOnFoot}
             className="pointer-events-auto self-start px-3 py-1.5 rounded-lg bg-[#e89b3c] text-[#11171c] text-xs font-bold cursor-pointer"
           >
-            🔑 Jack Car [V]
+            🔑 Jack Car [E/V]
           </button>
         )}
         {hud.nearGarage && (
@@ -460,19 +495,25 @@ export const Hud: React.FC<HudProps> = ({
       <div className="w-full px-2 pb-2 flex items-end justify-between gap-2">
         {/* Bottom-Left Compact Telemetry Chip (Speed / Nitro OR On-Foot Ammo) */}
         <div
-          className="pointer-events-auto px-3 py-2 rounded-xl border border-white/14 flex items-center gap-3"
+          className="pointer-events-auto px-2.5 sm:px-3 py-2 rounded-xl border border-white/14 flex items-center gap-2 sm:gap-3 shrink-0"
           style={{ backgroundColor: 'rgba(13, 18, 23, 0.90)' }}
         >
           {hud.isOnFoot ? (
             <>
-              <div className="leading-tight">
-                <div className="text-xs font-bold text-[#f6f3ed] whitespace-nowrap">
-                  {onFootWeapon.name.split(' ')[0]}
+              <button
+                type="button"
+                onClick={onCycleWeapon}
+                title="Switch Weapon"
+                className="text-left leading-tight cursor-pointer pr-1"
+              >
+                <div className="text-[11px] sm:text-xs font-bold text-[#f6f3ed] whitespace-nowrap flex items-center gap-1">
+                  <span>{onFootWeapon.name.split(' ')[0]}</span>
+                  <span className="text-[10px] text-[#e89b3c]">⇄</span>
                 </div>
                 <div className="text-[10px] font-mono-num text-[#9cb0be]">
                   {hud.isReloading ? 'Reload...' : `${hud.onFootAmmo}/${hud.onFootMagSize} RDS`}
                 </div>
-              </div>
+              </button>
               <button
                 type="button"
                 onClick={onReloadWeapon}
@@ -485,13 +526,13 @@ export const Hud: React.FC<HudProps> = ({
           ) : (
             <>
               <div className="flex items-baseline gap-1 font-mono-num">
-                <span className="text-xl font-extrabold text-[#f6f3ed] leading-none">{hud.speedKmh}</span>
-                <span className="text-[10px] text-[#95a8b5]">km/h</span>
+                <span className="text-lg sm:text-xl font-extrabold text-[#f6f3ed] leading-none">{hud.speedKmh}</span>
+                <span className="text-[9px] sm:text-[10px] text-[#95a8b5]">km/h</span>
               </div>
-              <div className="w-16 flex flex-col gap-0.5">
+              <div className="w-10 sm:w-16 flex flex-col gap-0.5">
                 <div className="text-[9px] font-mono-num text-[#9eb1be] flex justify-between">
                   <span>N2O</span>
-                  <span>{hud.nitro}%</span>
+                  <span className="hidden sm:inline">{hud.nitro}%</span>
                 </div>
                 <div className="h-1.5 rounded-sm bg-white/12 overflow-hidden">
                   <div className="h-full bg-[#e89b3c]" style={{ width: `${hud.nitro}%` }} />
@@ -533,7 +574,13 @@ export const Hud: React.FC<HudProps> = ({
                   className="py-2 px-1 rounded-xl bg-white/8 hover:bg-white/16 text-[#f3efe8] flex flex-col items-center gap-0.5 cursor-pointer"
                 >
                   <span className="text-base">🎥</span>
-                  <span>{hud.cameraMode === 'chase' ? 'Chase' : 'Iso'}</span>
+                  <span>
+                    {hud.cameraMode === 'chase'
+                      ? 'Follow'
+                      : hud.cameraMode === 'hood'
+                        ? 'Hood'
+                        : 'Iso'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -618,6 +665,17 @@ export const Hud: React.FC<HudProps> = ({
 
               <button
                 type="button"
+                onClick={onToggleTouchControls}
+                className={`w-full py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  touchControlsEnabled
+                    ? 'bg-[#e89b3c]/25 border border-[#e89b3c]/50 text-[#f7ca86]'
+                    : 'bg-white/10 hover:bg-white/16 text-white'
+                }`}
+              >
+                🎮 Touch Pad: {touchControlsEnabled ? 'ON (Joystick/Arrows)' : 'OFF'}
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   setPhoneOpen(false);
                   onOpenPause();
@@ -629,12 +687,34 @@ export const Hud: React.FC<HudProps> = ({
             </div>
           )}
 
-          {/* Slim Phone Toggle Pill */}
-          <div className="pointer-events-auto flex items-center gap-1.5">
+          {/* Always-Accessible Quick Switch Bar: Exit/Enter Vehicle + Camera View Switch + Phone */}
+          <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleOnFoot}
+              className={`px-2 sm:px-2.5 py-2 rounded-xl border text-[11px] sm:text-xs font-bold cursor-pointer whitespace-nowrap ${
+                hud.isOnFoot
+                  ? 'border-[#5ec8f2]/60 text-[#5ec8f2] hover:bg-[#1a2933]'
+                  : 'border-white/14 text-[#f3efe8] hover:bg-[#1f2932]'
+              }`}
+              style={{ backgroundColor: 'rgba(13, 18, 23, 0.92)' }}
+              title={hud.isOnFoot ? 'Enter / Carjack Vehicle (E or V)' : 'Exit Vehicle On Foot (E or V)'}
+            >
+              {hud.isOnFoot ? (hud.nearVehicle ? '🚗 Enter' : hud.nearStealableCar ? '🔑 Jack' : '🚗 Car') : '🚶 Exit'}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleCamera}
+              className="px-2 sm:px-2.5 py-2 rounded-xl border border-white/14 text-[11px] sm:text-xs font-bold text-[#f3efe8] hover:bg-[#1f2932] cursor-pointer whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(13, 18, 23, 0.92)' }}
+              title="Switch Camera View: Follow / Hood / Iso (C)"
+            >
+              🎥 {hud.cameraMode === 'chase' ? 'Follow' : hud.cameraMode === 'hood' ? 'Hood' : 'Iso'}
+            </button>
             <button
               type="button"
               onClick={onOpenPhoto}
-              className="px-2.5 py-2 rounded-xl border border-white/14 text-xs font-bold text-[#f3efe8] hover:bg-[#1f2932] cursor-pointer"
+              className="hidden sm:inline-flex px-2.5 py-2 rounded-xl border border-white/14 text-xs font-bold text-[#f3efe8] hover:bg-[#1f2932] cursor-pointer"
               style={{ backgroundColor: 'rgba(13, 18, 23, 0.90)' }}
               title="Cinematic Photo Mode (P)"
             >
@@ -643,7 +723,7 @@ export const Hud: React.FC<HudProps> = ({
             <button
               type="button"
               onClick={() => setPhoneOpen((p) => !p)}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 sm:px-3.5 py-2 rounded-xl border text-[11px] sm:text-xs font-bold cursor-pointer whitespace-nowrap ${
                 phoneOpen
                   ? 'bg-[#e89b3c] border-[#e89b3c] text-[#11171c]'
                   : 'border-white/14 text-[#f3efe8] hover:bg-[#1f2932]'

@@ -1605,48 +1605,163 @@ export function createInstancedSpruceForest(
   return group;
 }
 
-export function createRockyMountainRing(radius: number): THREE.Group {
-  const g = new THREE.Group();
-  const count = 34;
+/**
+ * Builds a displaced 3D mountain massif mesh from our synchronized heightfield
+ * so the terrain mesh geometry lines up 1:1 with the layered albedo, normal,
+ * roughness, and cavity AO maps.
+ */
+function buildDisplacedMountainGeometry(
+  heightData: Float32Array,
+  gridSize: number,
+  width: number,
+  depth: number,
+  peakHeight: number,
+  segs = 44,
+): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(width, depth, segs, segs);
+  geo.rotateX(-Math.PI / 2);
 
-  const rockGeo = new THREE.ConeGeometry(28, 48, 6);
-  rockGeo.translate(0, 22, 0);
-  const capGeo = new THREE.ConeGeometry(12.5, 19, 6);
-  capGeo.translate(0, 38.5, 0);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  const maxIdx = gridSize - 1;
 
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.04 });
-  const snowMat = new THREE.MeshStandardMaterial({ color: 0xecf3f8, roughness: 0.85, metalness: 0.02 });
+  for (let i = 0; i < pos.count; i++) {
+    const u = Math.max(0, Math.min(1, uv.getX(i)));
+    const v = Math.max(0, Math.min(1, 1 - uv.getY(i)));
+    const fx = u * maxIdx;
+    const fy = v * maxIdx;
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const x1 = Math.min(maxIdx, x0 + 1);
+    const y1 = Math.min(maxIdx, y0 + 1);
+    const tx = fx - x0;
+    const ty = fy - y0;
 
-  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, count);
-  const caps = new THREE.InstancedMesh(capGeo, snowMat, count);
+    const h00 = heightData[y0 * gridSize + x0];
+    const h10 = heightData[y0 * gridSize + x1];
+    const h01 = heightData[y1 * gridSize + x0];
+    const h11 = heightData[y1 * gridSize + x1];
+    const h = (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty;
 
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
-  const shades = [0x5d6a75, 0x697682, 0x525e68, 0x737e88];
-
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2;
-    const dist = radius + 28 + (i % 3) * 14;
-    const sx = 0.85 + ((i * 7) % 10) * 0.07;
-    const sy = 0.75 + ((i * 11) % 10) * 0.09;
-    dummy.position.set(Math.cos(angle) * dist, -2, Math.sin(angle) * dist);
-    dummy.rotation.set(0, angle + i * 0.4, 0);
-    dummy.scale.set(sx, sy, sx);
-    dummy.updateMatrix();
-    rocks.setMatrixAt(i, dummy.matrix);
-    caps.setMatrixAt(i, dummy.matrix);
-
-    col.setHex(shades[i % shades.length]);
-    rocks.setColorAt(i, col);
+    // Taper rim neatly into ground so mountain skirts blend smoothly with zero floating seam
+    const edgeDist = Math.min(u, 1 - u, v, 1 - v);
+    const skirtFade = Math.min(1, edgeDist / 0.14);
+    const yVal = h * peakHeight * skirtFade - (1 - skirtFade) * 1.4;
+    pos.setY(i, yVal);
   }
 
-  rocks.instanceMatrix.needsUpdate = true;
-  caps.instanceMatrix.needsUpdate = true;
-  if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
-  rocks.computeBoundingSphere();
-  caps.computeBoundingSphere();
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  // AO map requires uv2 channel matching uv
+  geo.setAttribute('uv2', new THREE.BufferAttribute(new Float32Array(uv.array), 2));
+  return geo;
+}
 
-  g.add(rocks, caps);
+export function createRockyMountainRing(
+  radius: number,
+  textures?: ProceduralTextureSet,
+  biome: 'alpine_mix' | 'snow_peaks' | 'foothills_green' = 'alpine_mix',
+): THREE.Group {
+  const g = new THREE.Group();
+
+  if (textures?.terrainLayers) {
+    const tl = textures.terrainLayers;
+    const massifGeo = buildDisplacedMountainGeometry(tl.heightData, tl.gridSize, 138, 138, 66, 44);
+
+    // Properly layered PBR mountain materials: Albedo + Normal + Roughness + Cavity AO
+    const snowPeakMat = new THREE.MeshStandardMaterial({
+      map: tl.snowAlpineAlbedo,
+      normalMap: tl.normalMap,
+      normalScale: new THREE.Vector2(1.35, 1.35),
+      roughnessMap: tl.roughnessMap,
+      roughness: 0.96,
+      metalness: 0.04,
+      aoMap: tl.aoMap,
+      aoMapIntensity: 0.85,
+    });
+
+    const greenFoothillsMat = new THREE.MeshStandardMaterial({
+      map: tl.greenFoothillsAlbedo,
+      normalMap: tl.normalMap,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: tl.roughnessMap,
+      roughness: 0.98,
+      metalness: 0.02,
+      aoMap: tl.aoMap,
+      aoMapIntensity: 0.9,
+    });
+
+    // Inner foothills ring (eroded mossy green slopes & ridges) + outer dramatic snow-capped Rockies
+    const innerCount = 14;
+    const outerCount = 16;
+
+    const innerMesh = new THREE.InstancedMesh(
+      massifGeo,
+      biome === 'snow_peaks' ? snowPeakMat : greenFoothillsMat,
+      innerCount,
+    );
+    const outerMesh = new THREE.InstancedMesh(
+      massifGeo,
+      biome === 'foothills_green' ? greenFoothillsMat : snowPeakMat,
+      outerCount,
+    );
+
+    const dummy = new THREE.Object3D();
+
+    for (let i = 0; i < innerCount; i++) {
+      const angle = (i / innerCount) * Math.PI * 2 + 0.12;
+      const dist = radius + 68 + (i % 3) * 14;
+      const sx = 0.92 + ((i * 5) % 7) * 0.06;
+      const sy = 0.56 + ((i * 3) % 5) * 0.09;
+      dummy.position.set(Math.cos(angle) * dist, -0.4, Math.sin(angle) * dist);
+      dummy.rotation.set(0, angle + i * 0.85, 0);
+      dummy.scale.set(sx, sy, sx * 0.94);
+      dummy.updateMatrix();
+      innerMesh.setMatrixAt(i, dummy.matrix);
+    }
+
+    for (let i = 0; i < outerCount; i++) {
+      const angle = ((i + 0.5) / outerCount) * Math.PI * 2;
+      const dist = radius + 128 + (i % 3) * 20;
+      const sx = 1.25 + ((i * 7) % 6) * 0.1;
+      const sy = 1.05 + ((i * 11) % 6) * 0.16;
+      dummy.position.set(Math.cos(angle) * dist, -0.6, Math.sin(angle) * dist);
+      dummy.rotation.set(0, angle * 1.3 + i * 0.7, 0);
+      dummy.scale.set(sx, sy, sx * 1.05);
+      dummy.updateMatrix();
+      outerMesh.setMatrixAt(i, dummy.matrix);
+    }
+
+    innerMesh.instanceMatrix.needsUpdate = true;
+    outerMesh.instanceMatrix.needsUpdate = true;
+    innerMesh.receiveShadow = true;
+    outerMesh.receiveShadow = true;
+    innerMesh.computeBoundingSphere();
+    outerMesh.computeBoundingSphere();
+
+    g.add(innerMesh, outerMesh);
+    return g;
+  }
+
+  // Fallback if called without texture set
+  const count = 28;
+  const rockGeo = new THREE.ConeGeometry(28, 48, 6);
+  rockGeo.translate(0, 22, 0);
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x62707b, roughness: 0.92, metalness: 0.04 });
+  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, count);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2;
+    const dist = radius + 34 + (i % 3) * 14;
+    dummy.position.set(Math.cos(angle) * dist, -2, Math.sin(angle) * dist);
+    dummy.rotation.set(0, angle, 0);
+    dummy.scale.set(1, 0.9 + (i % 4) * 0.15, 1);
+    dummy.updateMatrix();
+    rocks.setMatrixAt(i, dummy.matrix);
+  }
+  rocks.instanceMatrix.needsUpdate = true;
+  rocks.computeBoundingSphere();
+  g.add(rocks);
   return g;
 }
 
@@ -1744,22 +1859,49 @@ function buildOnFootWeaponMesh(weaponId: OnFootWeaponId): { group: THREE.Group; 
 
     muzzle.position.set(0, 0.07, -1.25);
   } else if (weaponId === 'black_draco_762') {
+    // Black Draco 7.62mm — Mythical gold-engraved receiver, M-LOK rail handguard, purple translucent mag & red-dot optic
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd9a84e, roughness: 0.28, metalness: 0.9 });
+    const purpleMagMat = new THREE.MeshStandardMaterial({
+      color: 0x6b4c8f,
+      roughness: 0.25,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.88,
+    });
+
     const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.58), darkMetal);
     receiver.position.set(0, 0.04, -0.08);
     group.add(receiver);
 
-    const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.36), woodMat);
-    handguard.position.set(0, 0.05, -0.5);
+    // Gold scrollwork trim rails along receiver sides
+    const goldTrim = new THREE.Mesh(new THREE.BoxGeometry(0.162, 0.045, 0.44), goldMat);
+    goldTrim.position.set(0, 0.09, -0.06);
+    group.add(goldTrim);
+
+    // Tactical M-LOK matte black handguard
+    const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.17, 0.42), darkMetal);
+    handguard.position.set(0, 0.05, -0.52);
     group.add(handguard);
 
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.42, 8), darkMetal);
+    // Compact red-dot optic
+    const opticMount = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.16), darkMetal);
+    opticMount.position.set(0, 0.18, -0.02);
+    group.add(opticMount);
+
+    const opticLens = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.14, 10), darkMetal);
+    opticLens.rotation.x = Math.PI / 2;
+    opticLens.position.set(0, 0.22, -0.02);
+    group.add(opticLens);
+
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.44, 8), darkMetal);
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.07, -0.82);
+    barrel.position.set(0, 0.07, -0.86);
     group.add(barrel);
 
-    const bananaMag = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.46, 0.16), darkMetal);
+    // Curved translucent purple 32-round banana mag
+    const bananaMag = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.48, 0.165), purpleMagMat);
     bananaMag.position.set(0, -0.24, -0.26);
-    bananaMag.rotation.x = -0.32;
+    bananaMag.rotation.x = -0.34;
     group.add(bananaMag);
 
     const grip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 0.12), darkMetal);
@@ -1767,7 +1909,59 @@ function buildOnFootWeaponMesh(weaponId: OnFootWeaponId): { group: THREE.Group; 
     grip.rotation.x = 0.22;
     group.add(grip);
 
-    muzzle.position.set(0, 0.07, -1.06);
+    muzzle.position.set(0, 0.07, -1.1);
+  } else if (weaponId === 'stampede_3030') {
+    // Stampede Lever-Action 30-30 — walnut wood, crimson bands, gold-engraved receiver & lever loop
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4a44a, roughness: 0.3, metalness: 0.88 });
+    const crimsonMat = new THREE.MeshStandardMaterial({ color: 0xb92228, roughness: 0.42, metalness: 0.25 });
+
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 0.56), woodMat);
+    stock.position.set(0, -0.04, 0.34);
+    stock.rotation.x = -0.12;
+    group.add(stock);
+
+    const gripBand = new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.16, 0.045), crimsonMat);
+    gripBand.position.set(0, -0.06, 0.16);
+    group.add(gripBand);
+
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.18, 0.38), darkMetal);
+    receiver.position.set(0, 0.04, -0.08);
+    group.add(receiver);
+
+    const engraving = new THREE.Mesh(new THREE.BoxGeometry(0.146, 0.11, 0.26), goldMat);
+    engraving.position.set(0, 0.045, -0.08);
+    group.add(engraving);
+
+    // Curved lever-action loop underneath receiver
+    const leverLoop = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.28), darkMetal);
+    leverLoop.position.set(0, -0.13, 0.0);
+    leverLoop.rotation.x = 0.22;
+    group.add(leverLoop);
+
+    const forendBand = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.15, 0.045), crimsonMat);
+    forendBand.position.set(0, 0.03, -0.29);
+    group.add(forendBand);
+
+    const forend = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.14, 0.48), woodMat);
+    forend.position.set(0, 0.025, -0.54);
+    group.add(forend);
+
+    // Blued steel barrel + under-barrel tube magazine
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 1.02, 8), darkMetal);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.08, -0.78);
+    group.add(barrel);
+
+    const magTube = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.88, 8), darkMetal);
+    magTube.rotation.x = Math.PI / 2;
+    magTube.position.set(0, 0.02, -0.72);
+    group.add(magTube);
+
+    const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.08, 0.05), darkMetal);
+    frontSight.position.set(0, 0.13, -1.24);
+    group.add(frontSight);
+
+    muzzle.position.set(0, 0.08, -1.32);
   } else if (weaponId === 'winchesstar300') {
     const stock = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.19, 0.58), woodMat);
     stock.position.set(0, -0.02, 0.28);

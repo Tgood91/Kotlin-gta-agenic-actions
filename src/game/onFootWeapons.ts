@@ -84,22 +84,45 @@ export const ON_FOOT_WEAPONS: OnFootWeaponSpec[] = [
   },
   {
     id: 'black_draco_762',
-    name: 'Mythical Black Draco 7.62mm',
-    category: 'Mythical Full-Auto Rifle',
+    name: 'Black Draco 7.62mm',
+    category: 'Mythical Automatic Rifle',
     magSize: 32,
     damage: 15,
     vsTeflon: 10,
     ignoresArmour: false,
     fireMode: 'Full-Auto ~600 RPM',
-    fireInterval: 0.11,
+    fireInterval: 0.1,
     reloadTime: 1.65,
     projectileSpeed: 124,
     range: 64,
     pellets: 1,
     splashRadius: 0,
-    price: 4800,
-    color: '#e63946',
-    notes: 'Mythical tier 32-round 7.62mm automatic rifle wired live (~600 rpm).',
+    price: 0,
+    stars: 5,
+    betaFree: true,
+    color: '#a855f7',
+    notes: 'Free in Beta — Mythical 5-star automatic rifle. Mag 32 · -15/hit · -10 vs Teflon.',
+  },
+  {
+    id: 'stampede_3030',
+    name: 'Stampede Lever-Action 30-30',
+    category: 'Lever-Action Rifle',
+    magSize: 6,
+    damage: 14,
+    vsTeflon: 11,
+    ignoresArmour: false,
+    fireMode: 'Lever-Action',
+    fireInterval: 0.56,
+    reloadTime: 1.65,
+    projectileSpeed: 142,
+    range: 76,
+    pellets: 1,
+    splashRadius: 0,
+    price: 0,
+    stars: 4,
+    betaFree: true,
+    color: '#e89b3c',
+    notes: 'Free in Beta — 4-star Calgary lever-action rifle. Mag 6 · -14/hit · -11 vs Teflon.',
   },
   {
     id: 'winchesstar300',
@@ -149,6 +172,8 @@ export const TEFLON_ARMOUR_SPEC = {
   description:
     'Live Calgary GTA Teflon Armour (2,200 Silver cash / Underground Arms Broker). Reduces incoming damage by 32% on foot and in vehicle.',
 };
+
+export const BETA_FREE_ON_FOOT_WEAPONS: OnFootWeaponId[] = ['black_draco_762', 'stampede_3030'];
 
 export function getOnFootWeaponSpec(id: OnFootWeaponId): OnFootWeaponSpec {
   return ON_FOOT_WEAPONS.find((w) => w.id === id) ?? ON_FOOT_WEAPONS[0];

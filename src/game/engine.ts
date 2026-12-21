@@ -29,11 +29,17 @@ import {
   TrafficCarRig,
   VehicleRig,
 } from './models';
-import { getOnFootWeaponSpec, ON_FOOT_WEAPONS, TEFLON_ARMOUR_SPEC } from './onFootWeapons';
+import {
+  BETA_FREE_ON_FOOT_WEAPONS,
+  getOnFootWeaponSpec,
+  ON_FOOT_WEAPONS,
+  TEFLON_ARMOUR_SPEC,
+} from './onFootWeapons';
 import { DEFAULT_PHOTO_SETTINGS, PhotoModePipeline } from './photoPostFx';
 import { createProceduralTextures, ProceduralTextureSet } from './textures';
 import {
   ActiveMissionSnapshot,
+  CameraViewMode,
   GameMode,
   HudSnapshot,
   JobSpec,
@@ -165,6 +171,7 @@ export class ChinookGameEngine {
     mozzburg300: 8,
     mini14_223: 21,
     black_draco_762: 32,
+    stampede_3030: 6,
     winchesstar300: 5,
     rpeeg: 1,
   };
@@ -175,7 +182,11 @@ export class ChinookGameEngine {
   private dodgeVelZ = 0;
 
   // GTA Camera Mode & Wanted Police Chase State
-  private cameraMode: 'iso' | 'chase' = 'iso';
+  private cameraMode: CameraViewMode = 'chase';
+  private camFollowYaw = -Math.PI / 2;
+  private camLookX = 0;
+  private camLookY = 1.4;
+  private camLookZ = 0;
   private wantedLevel = 0;
   private wantedDecayTimer = 0;
   private policeSpawnCooldown = 0;
@@ -227,6 +238,16 @@ export class ChinookGameEngine {
   // Input tracking (held vs edge-triggered)
   private keys = new Set<string>();
   private pointerDown = false;
+  // Android / mobile virtual touch inputs (arrows for driving, analog joystick for walking)
+  private virtualThrottle = 0;
+  private virtualSteer = 0;
+  private virtualHandbrake = false;
+  private virtualBoost = false;
+  private virtualMoveX = 0; // -1 left .. +1 right
+  private virtualMoveY = 0; // -1 back .. +1 forward
+  private virtualSprint = false;
+  private virtualDodgeRequested = false;
+  private virtualFire = false;
 
   // Dynamic gameplay entities
   private projectiles: Projectile[] = [];
@@ -311,7 +332,7 @@ export class ChinookGameEngine {
 
     // Crisp low-FOV isometric perspective camera
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(27, aspect, 1, 600);
+    this.camera = new THREE.PerspectiveCamera(27, aspect, 1, 1200);
 
     // 3-Point Warm/Cool Alpine Daylight Rig
     this.hemiLight = new THREE.HemisphereLight(0x9ec5eb, 0x4c584e, 0.95);
@@ -572,11 +593,71 @@ export class ChinookGameEngine {
     return this.photoPipeline.captureScreenshot(this.photoSettings);
   }
 
+  public setVirtualDriveInput(partial: {
+    throttle?: number;
+    steer?: number;
+    handbrake?: boolean;
+    boost?: boolean;
+  }): void {
+    this.audio.unlock();
+    if (partial.throttle !== undefined) {
+      this.virtualThrottle = Math.max(-1, Math.min(1, partial.throttle));
+    }
+    if (partial.steer !== undefined) {
+      this.virtualSteer = Math.max(-1, Math.min(1, partial.steer));
+    }
+    if (partial.handbrake !== undefined) {
+      this.virtualHandbrake = partial.handbrake;
+    }
+    if (partial.boost !== undefined) {
+      this.virtualBoost = partial.boost;
+    }
+  }
+
+  public setVirtualMoveVector(x: number, y: number): void {
+    this.audio.unlock();
+    const mag = Math.hypot(x, y);
+    if (mag > 1) {
+      this.virtualMoveX = x / mag;
+      this.virtualMoveY = y / mag;
+    } else {
+      this.virtualMoveX = x;
+      this.virtualMoveY = y;
+    }
+  }
+
+  public setVirtualFire(active: boolean): void {
+    if (active) this.audio.unlock();
+    this.virtualFire = active;
+  }
+
+  public setVirtualSprint(active: boolean): void {
+    this.virtualSprint = active;
+  }
+
+  public triggerVirtualDodge(): void {
+    this.audio.unlock();
+    this.virtualDodgeRequested = true;
+  }
+
+  private clearVirtualInputs(): void {
+    this.virtualThrottle = 0;
+    this.virtualSteer = 0;
+    this.virtualHandbrake = false;
+    this.virtualBoost = false;
+    this.virtualMoveX = 0;
+    this.virtualMoveY = 0;
+    this.virtualSprint = false;
+    this.virtualDodgeRequested = false;
+    this.virtualFire = false;
+  }
+
   public setPaused(paused: boolean): void {
     this.paused = paused;
     if (paused) {
       this.keys.clear();
       this.pointerDown = false;
+      this.clearVirtualInputs();
       this.audio.updateContinuous(0, 0, false, false);
     }
   }
@@ -661,12 +742,55 @@ export class ChinookGameEngine {
   }
 
   public toggleCameraMode(): void {
-    this.cameraMode = this.cameraMode === 'iso' ? 'chase' : 'iso';
-    this.showToast(
-      this.cameraMode === 'chase' ? 'Camera: GTA 3D Chase View (C)' : 'Camera: Classic Isometric View (C)',
-      'info',
-    );
+    const order: CameraViewMode[] = ['chase', 'hood', 'iso'];
+    const nextIdx = (order.indexOf(this.cameraMode) + 1) % order.length;
+    this.cameraMode = order[nextIdx];
+    this.camFollowYaw = this.getActivePlayerHeading();
+    const label =
+      this.cameraMode === 'chase'
+        ? 'Camera: Follow Vehicle View (C)'
+        : this.cameraMode === 'hood'
+          ? 'Camera: Hood / Driver View (C)'
+          : 'Camera: Classic Isometric View (C)';
+    this.showToast(label, 'info');
     this.emitHud();
+  }
+
+  private findSafeExitSpot(): { x: number; z: number } {
+    const h = this.physics.heading;
+    const rightX = Math.cos(h);
+    const rightZ = -Math.sin(h);
+    const fwdX = -Math.sin(h);
+    const fwdZ = -Math.cos(h);
+
+    // Prefer driver door (left), then passenger door (right), rear bumper, front bumper
+    const candidates: Array<[number, number]> = [
+      [this.physics.x - rightX * 3.1, this.physics.z - rightZ * 3.1],
+      [this.physics.x + rightX * 3.1, this.physics.z + rightZ * 3.1],
+      [this.physics.x - fwdX * 4.2, this.physics.z - fwdZ * 4.2],
+      [this.physics.x + fwdX * 4.2, this.physics.z + fwdZ * 4.2],
+    ];
+
+    const playerR = 0.95;
+    for (const [cx, cz] of candidates) {
+      if (Math.hypot(cx, cz) > this.builtMap.worldRadius - 4) continue;
+      let blocked = false;
+      for (const box of this.builtMap.colliders) {
+        if (
+          cx > box.minX - playerR &&
+          cx < box.maxX + playerR &&
+          cz > box.minZ - playerR &&
+          cz < box.maxZ + playerR
+        ) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) {
+        return { x: cx, z: cz };
+      }
+    }
+    return { x: candidates[0][0], z: candidates[0][1] };
   }
 
   public toggleExitEnterVehicle(): void {
@@ -674,13 +798,13 @@ export class ChinookGameEngine {
     this.audio.unlock();
 
     if (!this.isOnFoot) {
-      // Exit vehicle to driver-side door
+      // Exit vehicle to nearest clear door side
       this.isOnFoot = true;
-      const sideX = Math.cos(this.physics.heading) * -3.1;
-      const sideZ = -Math.sin(this.physics.heading) * -3.1;
-      this.footX = this.physics.x + sideX;
-      this.footZ = this.physics.z + sideZ;
+      const spot = this.findSafeExitSpot();
+      this.footX = spot.x;
+      this.footZ = spot.z;
       this.footHeading = this.physics.heading;
+      this.camFollowYaw = this.footHeading;
       this.footWalkPhase = 0;
       this.dodgeVelX = 0;
       this.dodgeVelZ = 0;
@@ -690,25 +814,26 @@ export class ChinookGameEngine {
       this.audio.updateContinuous(0, 0, false, false);
 
       const activeSpec = getOnFootWeaponSpec(this.save.equippedOnFootWeapon);
-      this.showToast(`On Foot — Wielding ${activeSpec.name} (1–7 Switch · R Reload)`, 'info');
+      this.showToast(`Exited Vehicle — Wielding ${activeSpec.name} (E/V Re-Enter · 1–7 Guns)`, 'info');
       this.emitHud();
       return;
     }
 
     // Attempt to re-enter parked personal vehicle
     const distToOwnCar = Math.hypot(this.footX - this.physics.x, this.footZ - this.physics.z);
-    if (distToOwnCar <= 8.8) {
+    if (distToOwnCar <= 9.5) {
       this.isOnFoot = false;
       this.onFootRig.root.visible = false;
       this.reloadTimer = 0;
-      this.showToast('Entered Vehicle — Ready to Drive', 'info');
+      this.camFollowYaw = this.physics.heading;
+      this.showToast('Entered Vehicle — Ready to Drive (C Switch View · E/V Exit)', 'info');
       this.emitHud();
       return;
     }
 
     // GTA Carjacking: check nearby civilian traffic cars!
     let nearestIdx = -1;
-    let nearestDist = 8.2;
+    let nearestDist = 8.6;
     for (let i = 0; i < this.trafficCars.length; i++) {
       const tc = this.trafficCars[i];
       if (tc.isPolice) continue;
@@ -733,12 +858,13 @@ export class ChinookGameEngine {
       this.isOnFoot = false;
       this.onFootRig.root.visible = false;
       this.reloadTimer = 0;
+      this.camFollowYaw = this.physics.heading;
       this.addWantedStar(1, 'Vehicle Commandeered — Police Alerted!');
       this.commitSave();
       return;
     }
 
-    this.showToast('Move closer to your parked car or street traffic to enter (V)', 'warn');
+    this.showToast('Walk closer to your parked car or street traffic to enter (E / V)', 'warn');
   }
 
   public selectOrBuyOnFootWeapon(weaponId: OnFootWeaponId): boolean {
@@ -750,7 +876,12 @@ export class ChinookGameEngine {
       this.save.ownedOnFootWeapons.push(weaponId);
       this.onFootAmmoMap[weaponId] = spec.magSize;
       this.audio.playCashReward();
-      this.showToast(`Purchased ${spec.name} (${spec.magSize}-rd mag)`, 'cash');
+      this.showToast(
+        spec.betaFree && spec.price === 0
+          ? `Claimed ${spec.name} (FREE · Beta)`
+          : `Purchased ${spec.name} (${spec.magSize}-rd mag)`,
+        'cash',
+      );
     }
     this.save.equippedOnFootWeapon = weaponId;
     this.reloadTimer = 0;
@@ -760,6 +891,14 @@ export class ChinookGameEngine {
     }
     this.commitSave();
     return true;
+  }
+
+  public cycleOnFootWeapon(): void {
+    const owned = ON_FOOT_WEAPONS.filter((w) => this.save.ownedOnFootWeapons.includes(w.id));
+    if (owned.length <= 1) return;
+    const idx = owned.findIndex((w) => w.id === this.save.equippedOnFootWeapon);
+    const next = owned[(idx + 1) % owned.length];
+    this.selectOrBuyOnFootWeapon(next.id);
   }
 
   public buyTeflonArmour(): boolean {
@@ -911,9 +1050,14 @@ export class ChinookGameEngine {
         ownedWeapons: Array.isArray(parsed.ownedWeapons)
           ? parsed.ownedWeapons
           : DEFAULT_SAVE.ownedWeapons,
-        ownedOnFootWeapons: Array.isArray(parsed.ownedOnFootWeapons)
-          ? parsed.ownedOnFootWeapons
-          : DEFAULT_SAVE.ownedOnFootWeapons,
+        ownedOnFootWeapons: Array.from(
+          new Set([
+            ...(Array.isArray(parsed.ownedOnFootWeapons)
+              ? parsed.ownedOnFootWeapons
+              : DEFAULT_SAVE.ownedOnFootWeapons),
+            ...BETA_FREE_ON_FOOT_WEAPONS,
+          ]),
+        ),
       };
       this.loadMap(this.save.currentMap, true);
       this.rebuildPlayerVehicle();
@@ -1053,12 +1197,18 @@ export class ChinookGameEngine {
 
     if (resetCar || !this.vehicleRig) {
       this.physics.reset(info.spawnPos[0], info.spawnPos[1], -Math.PI / 2);
+      this.camFollowYaw = this.physics.heading;
+      this.camLookX = this.physics.x;
+      this.camLookY = 1.4;
+      this.camLookZ = this.physics.z;
       if (this.vehicleRig) {
         this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
         this.vehicleRig.root.rotation.y = this.physics.heading;
       }
-      this.camera.position.set(this.physics.x + 36, 34, this.physics.z + 36);
-      this.camera.lookAt(this.physics.x, 1, this.physics.z);
+      const fx = -Math.sin(this.physics.heading);
+      const fz = -Math.cos(this.physics.heading);
+      this.camera.position.set(this.physics.x - fx * 17.5, 7.6, this.physics.z - fz * 17.5);
+      this.camera.lookAt(this.physics.x + fx * 6, 1.4, this.physics.z + fz * 6);
     }
   }
 
@@ -1530,7 +1680,10 @@ export class ChinookGameEngine {
       const dirZ = -Math.cos(a);
 
       const mat = new THREE.MeshBasicMaterial({ color: col });
-      const geo = spec.id === 'rpeeg' || spec.id === 'winchesstar300' ? this.railGeo : this.projectileGeo;
+      const geo =
+        spec.id === 'rpeeg' || spec.id === 'winchesstar300' || spec.id === 'stampede_3030'
+          ? this.railGeo
+          : this.projectileGeo;
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.copy(_vecA);
       mesh.rotation.y = a;
@@ -1757,11 +1910,28 @@ export class ChinookGameEngine {
     let isBoosting = false;
 
     if (this.isOnFoot) {
-      // Gently coast parked vehicle to a stop while player walks on foot
-      this.physics.vx *= Math.exp(-4.5 * dt);
-      this.physics.vz *= Math.exp(-4.5 * dt);
-      this.physics.x += this.physics.vx * dt;
-      this.physics.z += this.physics.vz * dt;
+      // Gently coast parked vehicle to a stop while player walks on foot (clamped against buildings)
+      this.physics.vx *= Math.exp(-5.0 * dt);
+      this.physics.vz *= Math.exp(-5.0 * dt);
+      let nextCarX = this.physics.x + this.physics.vx * dt;
+      let nextCarZ = this.physics.z + this.physics.vz * dt;
+      const carR = 2.0;
+      for (const box of this.builtMap.colliders) {
+        const cx = Math.max(box.minX, Math.min(nextCarX, box.maxX));
+        const cz = Math.max(box.minZ, Math.min(nextCarZ, box.maxZ));
+        const dx = nextCarX - cx;
+        const dz = nextCarZ - cz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < carR * carR && dSq > 1e-5) {
+          const d = Math.sqrt(dSq);
+          nextCarX += (dx / d) * (carR - d);
+          nextCarZ += (dz / d) * (carR - d);
+          this.physics.vx *= 0.2;
+          this.physics.vz *= 0.2;
+        }
+      }
+      this.physics.x = nextCarX;
+      this.physics.z = nextCarZ;
       this.physics.speed = Math.hypot(this.physics.vx, this.physics.vz);
       this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
       this.vehicleRig.boostFlameLeft.visible = false;
@@ -1771,15 +1941,17 @@ export class ChinookGameEngine {
 
       this.updateOnFootMovementAndCombat(dt);
     } else {
-      // 1. Read keyboard driving inputs
-      const throttle =
+      // 1. Read keyboard + Android touch arrow driving inputs
+      const kbThrottle =
         (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
         (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
-      const steer =
+      const kbSteer =
         (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) -
         (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0);
-      const handbrake = this.keys.has('Space');
-      const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+      const throttle = Math.max(-1, Math.min(1, kbThrottle !== 0 ? kbThrottle : this.virtualThrottle));
+      const steer = Math.max(-1, Math.min(1, kbSteer !== 0 ? kbSteer : this.virtualSteer));
+      const handbrake = this.keys.has('Space') || this.virtualHandbrake;
+      const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualBoost;
 
       const input: VehicleInput = { throttle, steer, handbrake, boost };
 
@@ -1875,29 +2047,73 @@ export class ChinookGameEngine {
     this.updateParticles(dt);
     this.updateCompassAndBeacon(dt);
 
-    // 6. Smooth damped camera (Isometric vs GTA Third-Person Chase View)
+    // 6. Smooth damped camera (Follow Vehicle Chase / Hood Driver / Classic Isometric)
     const activeX = this.getActivePlayerX();
     const activeZ = this.getActivePlayerZ();
     const activeHeading = this.getActivePlayerHeading();
 
+    // Shortest-angle damped heading so Follow camera glides cleanly behind turns & drifts
+    let yawDiff = activeHeading - this.camFollowYaw;
+    while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+    while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+    const yawRate = this.cameraMode === 'hood' ? 16 : this.isOnFoot ? 9.5 : 6.2;
+    this.camFollowYaw += yawDiff * (1 - Math.exp(-yawRate * dt));
+
+    const speedRatio = this.isOnFoot ? 0 : Math.min(1, this.physics.speed / 38);
+
     let desiredCamX: number;
     let desiredCamY: number;
     let desiredCamZ: number;
-    let lookX = activeX;
-    let lookY = this.isOnFoot ? 1.5 : 1.2;
-    let lookZ = activeZ;
+    let desiredLookX = activeX;
+    let desiredLookY = this.isOnFoot ? 1.55 : 1.35;
+    let desiredLookZ = activeZ;
+    let targetFov = 48;
+    let posLambda = 7.5;
 
     if (this.cameraMode === 'chase') {
-      // Classic GTA 3D behind-the-bumper / over-the-shoulder chase camera
-      const backDist = this.isOnFoot ? 11.5 : 17.5 + (isBoosting ? 1.8 : 0);
+      // Dynamic GTA 3D behind-the-vehicle follow camera with speed pull-back & drift swing
+      const backDist = this.isOnFoot ? 9.8 : 15.2 + speedRatio * 3.6 + (isBoosting ? 2.1 : 0);
+      const camH = this.isOnFoot ? 5.2 : 6.6 + speedRatio * 1.1;
+      const fx = -Math.sin(this.camFollowYaw);
+      const fz = -Math.cos(this.camFollowYaw);
+      const rightX = Math.cos(this.camFollowYaw);
+      const rightZ = -Math.sin(this.camFollowYaw);
+      // Slight lateral counter-sway during drifts so the car silhouette pops cinematically
+      const sway = this.isOnFoot ? 0 : Math.max(-1.6, Math.min(1.6, yawDiff * 2.1));
+
+      desiredCamX = activeX - fx * backDist + rightX * sway;
+      desiredCamY = camH;
+      desiredCamZ = activeZ - fz * backDist + rightZ * sway;
+      desiredLookX = activeX + fx * (this.isOnFoot ? 5.2 : 8.8);
+      desiredLookZ = activeZ + fz * (this.isOnFoot ? 5.2 : 8.8);
+      targetFov = this.isOnFoot ? 48 : 48 + speedRatio * 7 + (isBoosting ? 7 : 0);
+      posLambda = this.isOnFoot ? 9.0 : 8.2;
+    } else if (this.cameraMode === 'hood') {
+      // Driver hood / bumper view (tight over-the-shoulder tactical aim when on foot)
       const fx = -Math.sin(activeHeading);
       const fz = -Math.cos(activeHeading);
-      desiredCamX = activeX - fx * backDist;
-      desiredCamY = this.isOnFoot ? 6.2 : 8.2;
-      desiredCamZ = activeZ - fz * backDist;
-      lookX = activeX + fx * (this.isOnFoot ? 4.5 : 7.5);
-      lookZ = activeZ + fz * (this.isOnFoot ? 4.5 : 7.5);
+      const rightX = Math.cos(activeHeading);
+      const rightZ = -Math.sin(activeHeading);
+      if (this.isOnFoot) {
+        desiredCamX = activeX - fx * 4.4 + rightX * 0.85;
+        desiredCamY = 2.65;
+        desiredCamZ = activeZ - fz * 4.4 + rightZ * 0.85;
+        desiredLookX = activeX + fx * 12;
+        desiredLookY = 1.65;
+        desiredLookZ = activeZ + fz * 12;
+        targetFov = 54;
+      } else {
+        desiredCamX = activeX + fx * 0.7;
+        desiredCamY = 2.15;
+        desiredCamZ = activeZ + fz * 0.7;
+        desiredLookX = activeX + fx * 26;
+        desiredLookY = 1.55;
+        desiredLookZ = activeZ + fz * 26;
+        targetFov = 60 + speedRatio * 8 + (isBoosting ? 8 : 0);
+      }
+      posLambda = 22;
     } else {
+      // Classic overhead diagonal isometric camera
       const leadX = this.isOnFoot ? 0 : this.physics.vx * 0.34;
       const leadZ = this.isOnFoot ? 0 : this.physics.vz * 0.34;
       const isoDist = this.isOnFoot ? 21 : 36;
@@ -1905,16 +2121,22 @@ export class ChinookGameEngine {
       desiredCamX = activeX + leadX + isoDist;
       desiredCamY = isoH;
       desiredCamZ = activeZ + leadZ + isoDist;
-      lookX = activeX + leadX * 0.45;
-      lookZ = activeZ + leadZ * 0.45;
+      desiredLookX = activeX + leadX * 0.45;
+      desiredLookZ = activeZ + leadZ * 0.45;
+      targetFov = isBoosting ? 29.8 : 27;
+      posLambda = 6.5;
     }
 
-    const damp = 1 - Math.exp(-6.5 * dt);
-    this.camera.position.x += (desiredCamX - this.camera.position.x) * damp;
-    this.camera.position.y += (desiredCamY - this.camera.position.y) * damp;
-    this.camera.position.z += (desiredCamZ - this.camera.position.z) * damp;
+    const posDamp = 1 - Math.exp(-posLambda * dt);
+    this.camera.position.x += (desiredCamX - this.camera.position.x) * posDamp;
+    this.camera.position.y += (desiredCamY - this.camera.position.y) * posDamp;
+    this.camera.position.z += (desiredCamZ - this.camera.position.z) * posDamp;
 
-    const targetFov = this.cameraMode === 'chase' ? (isBoosting ? 54 : 46) : isBoosting ? 29.8 : 27;
+    const lookDamp = 1 - Math.exp(-12 * dt);
+    this.camLookX += (desiredLookX - this.camLookX) * lookDamp;
+    this.camLookY += (desiredLookY - this.camLookY) * lookDamp;
+    this.camLookZ += (desiredLookZ - this.camLookZ) * lookDamp;
+
     if (Math.abs(this.camera.fov - targetFov) > 0.04) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-7 * dt));
       this.camera.updateProjectionMatrix();
@@ -1930,7 +2152,7 @@ export class ChinookGameEngine {
       this.shakeIntensity = 0;
     }
 
-    this.camera.lookAt(lookX + shakeX, lookY + shakeY, lookZ);
+    this.camera.lookAt(this.camLookX + shakeX, this.camLookY + shakeY, this.camLookZ);
 
     // Keep tight shadow frustum centered around active player
     this.sunLight.position.set(activeX + 45, 72, activeZ + 32);
@@ -1953,31 +2175,35 @@ export class ChinookGameEngine {
       }
     }
 
-    const forwardInput =
+    const kbForward =
       (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
       (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
-    const rightInput =
+    const kbRight =
       (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
       (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+    const forwardInput = Math.abs(kbForward) > 0 ? kbForward : this.virtualMoveY;
+    const rightInput = Math.abs(kbRight) > 0 ? kbRight : this.virtualMoveX;
 
     let moveX = 0;
     let moveZ = 0;
-    if (this.cameraMode === 'chase') {
-      // Turn & walk relative to character facing
-      if (rightInput !== 0) {
+    if (this.cameraMode !== 'iso') {
+      // Turn & walk relative to character facing in Follow & Hood views
+      if (Math.abs(rightInput) > 0.08) {
         this.footHeading -= rightInput * 3.1 * dt;
       }
       moveX = -Math.sin(this.footHeading) * forwardInput;
       moveZ = -Math.cos(this.footHeading) * forwardInput;
     } else {
-      // Screen-aligned isometric WASD directional movement
+      // Screen-aligned isometric WASD / analog joystick directional movement
       moveX = (rightInput - forwardInput) * 0.7071;
       moveZ = (-rightInput - forwardInput) * 0.7071;
     }
 
-    const mag = Math.hypot(moveX, moveZ);
-    const isSprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const moveSpeed = isSprinting ? 13.8 : 8.6;
+    const rawMag = Math.hypot(moveX, moveZ);
+    const analogScale = Math.min(1, rawMag);
+    const mag = rawMag;
+    const isSprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualSprint;
+    const moveSpeed = (isSprinting ? 13.8 : 8.6) * (rawMag > 0.05 ? Math.max(0.35, analogScale) : 0);
 
     if (mag > 0.05) {
       moveX /= mag;
@@ -1991,11 +2217,15 @@ export class ChinookGameEngine {
       }
     }
 
-    // Spacebar tactical dodge roll burst
-    if (this.keys.has('Space') && this.dodgeCooldown <= 0 && mag > 0.05) {
+    // Spacebar or mobile Roll button tactical dodge roll burst
+    const wantDodge = this.keys.has('Space') || this.virtualDodgeRequested;
+    this.virtualDodgeRequested = false;
+    if (wantDodge && this.dodgeCooldown <= 0) {
+      const rollDirX = mag > 0.05 ? moveX : -Math.sin(this.footHeading);
+      const rollDirZ = mag > 0.05 ? moveZ : -Math.cos(this.footHeading);
       this.dodgeCooldown = 0.85;
-      this.dodgeVelX = moveX * 22;
-      this.dodgeVelZ = moveZ * 22;
+      this.dodgeVelX = rollDirX * 22;
+      this.dodgeVelZ = rollDirZ * 22;
       this.spawnBurst(this.footX, 0.4, this.footZ, 0xd8e3ea, 4, 5, 0.25, 0.55);
     }
 
@@ -2059,7 +2289,7 @@ export class ChinookGameEngine {
     this.onFootRig.root.position.set(this.footX, 0, this.footZ);
     this.onFootRig.root.rotation.y = this.footHeading;
 
-    if (this.keys.has('KeyF') || this.pointerDown) {
+    if (this.keys.has('KeyF') || this.pointerDown || this.virtualFire) {
       this.fireOnFootWeapon();
     }
   }
@@ -2271,7 +2501,7 @@ export class ChinookGameEngine {
     while (diff < -Math.PI) diff += Math.PI * 2;
     this.vehicleRig.turretPivot.rotation.y += diff * Math.min(1, 12 * dt);
 
-    if (this.keys.has('KeyF') || this.pointerDown) {
+    if (this.keys.has('KeyF') || this.pointerDown || this.virtualFire) {
       this.firePlayerWeapon();
     }
   }
@@ -2847,11 +3077,11 @@ export class ChinookGameEngine {
         this.callbacks.onRequestModal('photo');
       } else if (e.code === 'KeyG') {
         this.callbacks.onRequestModal('garage');
-      } else if (e.code === 'KeyE') {
-        if (this.isOnFoot && (Math.hypot(this.footX - this.physics.x, this.footZ - this.physics.z) <= 8.8 || this.trafficCars.some((tc) => !tc.isPolice && Math.hypot(tc.x - this.footX, tc.z - this.footZ) <= 8.2))) {
-          this.toggleExitEnterVehicle();
-        } else if (this.isNearGarage()) {
+      } else if (e.code === 'KeyE' && !this.paused) {
+        if (this.isNearGarage() && !this.isOnFoot) {
           this.callbacks.onRequestModal('garage');
+        } else {
+          this.toggleExitEnterVehicle();
         }
       } else if (e.code === 'KeyV' && !this.paused) {
         this.toggleExitEnterVehicle();
@@ -2897,6 +3127,7 @@ export class ChinookGameEngine {
   private handleBlur = (): void => {
     this.keys.clear();
     this.pointerDown = false;
+    this.clearVirtualInputs();
     this.photoDragging = false;
     this.photoActivePointers.clear();
   };

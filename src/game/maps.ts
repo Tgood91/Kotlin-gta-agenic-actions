@@ -150,7 +150,7 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
   const landmarks: MapLandmark[] = [];
   let waterMesh: THREE.Mesh | null = null;
 
-  // Extended terrain plane beyond playable boundary so horizon fades into fog seamlessly
+  // Extended terrain plane beyond playable boundary layered with albedo + erosion normal + roughness
   const groundTex =
     mapId === 'bow_valley'
       ? textures.groundAlpine
@@ -159,16 +159,26 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
         : textures.groundPass;
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
+    normalMap: textures.terrainLayers.groundErosionNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: textures.terrainLayers.groundErosionRoughness,
     roughness: 0.94,
     metalness: 0.02,
   });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(760, 760), groundMat);
+  const groundSize = Math.max(860, info.worldRadius * 4.2);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   root.add(ground);
 
-  // Natural Rocky Mountain perimeter ring around every Calgary map
-  root.add(createRockyMountainRing(info.worldRadius));
+  // Layered displaced Rocky Mountain & Foothills perimeter ranges (Snow Peaks + Eroded Green Foothills)
+  const mountainBiome =
+    mapId === 'kananaskis_pass'
+      ? 'snow_peaks'
+      : mapId === 'bow_valley'
+        ? 'alpine_mix'
+        : 'alpine_mix';
+  root.add(createRockyMountainRing(info.worldRadius, textures, mountainBiome));
 
   const clearZones: Array<{ x: number; z: number; r: number }> = [
     { x: info.spawnPos[0], z: info.spawnPos[1], r: 16 },
@@ -309,76 +319,273 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
     ];
   } else if (mapId === 'downtown_calgary') {
     // =========================================================================
-    // MAP 2: DOWNTOWN CALGARY & STAMPEDE RING
+    // MAP 2: CALGARY, AB — FULL 4-QUADRANT GRID (NW · NE · SW · SE)
+    // Bow River (z=0) divides North/South; Centre St (x=0) divides West/East.
     // =========================================================================
-    // Bow River sweeping along the north edge
     const riverMat = new THREE.MeshStandardMaterial({
       map: textures.waterGlacial,
       roughness: 0.22,
       metalness: 0.35,
     });
-    waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(460, 26), riverMat);
+    const bridgeXs = [-255, -150, -70, 0, 96, 185, 255];
+    waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(980, 26), riverMat);
     waterMesh.rotation.x = -Math.PI / 2;
-    waterMesh.position.set(0, 0.03, -96);
+    waterMesh.position.set(0, 0.03, 0);
     root.add(waterMesh);
-    riverBands.push({ z: -96, halfWidth: 13, bridgeXs: [0] });
+    riverBands.push({ z: 0, halfWidth: 13, bridgeXs });
 
-    // Wide Calgary avenues + Stampede Ring
-    addRoadStrip(root, roads2D, textures, 0, 48, 14, 224, Math.PI / 2); // 9 Ave S
-    addRoadStrip(root, roads2D, textures, 0, -48, 14, 224, Math.PI / 2); // Riverfront Ave
-    addRoadStrip(root, roads2D, textures, 0, 108, 13, 210, Math.PI / 2); // Stampede Trail S
-    addRoadStrip(root, roads2D, textures, -96, 26, 14, 180, 0); // West St
-    addRoadStrip(root, roads2D, textures, 96, 26, 14, 180, 0); // Macleod Trail
-    addRoadStrip(root, roads2D, textures, 0, -68, 13, 76, 0); // Centre St Bridge approach
+    // Subtle colored quadrant paving slabs on the ground to ground NW/NE/SW/SE identity
+    const quadTintConfigs: Array<{ x: number; z: number; w: number; d: number; color: number }> = [
+      { x: -135, z: -135, w: 250, d: 245, color: 0x4c5d4c }, // NW: Nose Hill & Huntington Hills green
+      { x: 135, z: -135, w: 250, d: 245, color: 0x555d63 },  // NE: YYC Airport & Sunridge industrial/tarmac
+      { x: -135, z: 135, w: 250, d: 245, color: 0x4b545d },  // SW: Downtown Core & Beltline urban stone
+      { x: 135, z: 135, w: 250, d: 245, color: 0x525651 },   // SE: Stampede, Inglewood & Deerfoot
+    ];
+    for (const q of quadTintConfigs) {
+      const qMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(q.w, q.d),
+        new THREE.MeshStandardMaterial({
+          color: q.color,
+          roughness: 0.94,
+          metalness: 0.02,
+          transparent: true,
+          opacity: 0.28,
+          polygonOffset: true,
+          polygonOffsetFactor: 1,
+        }),
+      );
+      qMesh.rotation.x = -Math.PI / 2;
+      qMesh.position.set(q.x, 0.015, q.z);
+      qMesh.receiveShadow = true;
+      root.add(qMesh);
+    }
 
-    for (const ix of [-96, 0, 96]) {
-      for (const iz of [-48, 48, 108]) {
-        addIntersectionPad(root, ix, iz, 16);
+    // EAST-WEST CORRIDORS (Stoney N, 64 Ave NW/NE, 16 Ave/Hwy 1, 9 Ave, 17 Ave, Stoney S)
+    const ewRoads: Array<{ z: number; w: number }> = [
+      { z: -255, w: 14 }, // Stoney Trail N
+      { z: -165, w: 14 }, // 64 Ave NW / NE (Huntington Hills <-> YYC Airport)
+      { z: -78, w: 15 },  // 16 Ave NW / NE (Hwy 1 Trans-Canada)
+      { z: 72, w: 14 },   // 9 Ave SW / SE (Downtown Core)
+      { z: 162, w: 14 },  // 17 Ave SW / SE (Beltline / Glenmore)
+      { z: 255, w: 14 },  // Stoney Trail S
+    ];
+    for (const r of ewRoads) {
+      addRoadStrip(root, roads2D, textures, 0, r.z, r.w, 526, Math.PI / 2);
+    }
+
+    // NORTH-SOUTH CORRIDORS (Stoney W, Crowchild, 14 St, Centre St, Macleod, Deerfoot, Stoney E)
+    const nsRoads: Array<{ x: number; w: number }> = [
+      { x: -255, w: 14 }, // Stoney Trail W
+      { x: -150, w: 14 }, // Crowchild Trail NW / SW
+      { x: -70, w: 13 },  // 14 St NW / SW (Hunterview Dr / Peace Bridge spine)
+      { x: 0, w: 14 },    // Centre St N / S (NW/NE & SW/SE divider)
+      { x: 96, w: 14 },   // Macleod Trail / Edmonton Trail
+      { x: 185, w: 16 },  // Deerfoot Trail NE / SE (Hwy 2 expressway)
+      { x: 255, w: 14 },  // Stoney Trail E
+    ];
+    for (const r of nsRoads) {
+      addRoadStrip(root, roads2D, textures, r.x, 0, r.w, 524, 0);
+    }
+
+    // NW Huntington Hills local loop connector (Huntercrest Rd / Hunterview Dr spur)
+    addRoadStrip(root, roads2D, textures, -110, -210, 11, 88, Math.PI / 2, 0.052);
+    addIntersectionPad(root, -150, -210, 14);
+    addIntersectionPad(root, -70, -210, 14);
+
+    // Intersection pads across all 4 quadrants
+    for (const rns of nsRoads) {
+      for (const rew of ewRoads) {
+        addIntersectionPad(root, rns.x, rew.z, Math.max(rns.w, rew.w) + 3);
       }
     }
 
-    // Centerpiece: Iconic Calgary Tower at (0, 0) surrounded by wide drift plaza!
+    // 7 Bow River Bridges connecting NW/NE <-> SW/SE cleanly
+    const bridgeDeckMat = new THREE.MeshStandardMaterial({
+      map: textures.concreteSidewalk,
+      bumpMap: textures.concreteBump,
+      bumpScale: 0.08,
+      roughness: 0.8,
+      metalness: 0.08,
+    });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x3b454e, roughness: 0.6, metalness: 0.45 });
+    for (const bx of bridgeXs) {
+      if (bx === -70) {
+        // Iconic crimson Peace Bridge linking Kensington/14 St NW to Downtown SW
+        const pb = createPeaceBridge(34);
+        pb.position.set(bx, 0, 0);
+        root.add(pb);
+      } else if (bx === 0) {
+        // Centre St Bridge (grand arch bridge linking N & S Centre St)
+        const cb = createPeaceBridge(34);
+        cb.position.set(bx, 0, 0);
+        root.add(cb);
+      } else {
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.65, 31), bridgeDeckMat);
+        deck.position.set(bx, 0.22, 0);
+        deck.receiveShadow = true;
+        deck.castShadow = true;
+        root.add(deck);
+        for (const rx of [-7.1, 7.1]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.05, 31), railMat);
+          rail.position.set(bx + rx, 0.82, 0);
+          root.add(rail);
+        }
+      }
+    }
+    landmarks.push({ x: -70, z: 0, label: 'Peace Bridge' });
+    landmarks.push({ x: 0, z: 0, label: 'Centre St Bridge' });
+    landmarks.push({ x: 185, z: 0, label: 'Deerfoot Bridge' });
+
+    // =========================================================================
+    // QUADRANT 1: NW (Huntington Hills, Nose Hill, Kensington) — x < 0, z < 0
+    // =========================================================================
+    landmarks.push({ x: -48, z: -165, label: 'Huntington Hills NW' });
+    landmarks.push({ x: -110, z: -210, label: 'Huntercrest Rd NW' });
+
+    // Nose Hill Radar Ridge overlooking NW Calgary
+    const radar = createRadarStation();
+    radar.position.set(-202, 0, -122);
+    root.add(radar);
+    addBoxCollider(colliders, -202, -122, 5.2, 4.8);
+    clearZones.push({ x: -202, z: -122, r: 18 });
+    landmarks.push({ x: -202, z: -122, label: 'Nose Hill Radar (NW)' });
+
+    // Huntington Hills suburban homes & townhouses
+    const nwHouses: Array<[number, number, number, number, number]> = [
+      [-118, -186, 0, 0xd8cfc2, 0x3b4854],
+      [-94, -186, 0, 0xc7d2d9, 0x5c3728],
+      [-32, -196, Math.PI, 0xe0d4be, 0x354d3e],
+      [-32, -228, Math.PI, 0xd4c7ba, 0x4b3f39],
+      [-118, -234, Math.PI, 0xded4c3, 0x394b59],
+      [-92, -234, Math.PI, 0xc9d3d6, 0x61392d],
+      [-204, -222, Math.PI / 2, 0xd8cfc2, 0x3b4854],
+      [-196, -186, 0, 0xcfd6db, 0x4a3d38],
+      [-34, -126, Math.PI, 0xd6cdc0, 0x3b4d3f],
+      [-112, -126, Math.PI, 0xd4c7ba, 0x5c3728],
+    ];
+    for (const [hx, hz, rot, wall, roof] of nwHouses) {
+      const h = createSuburbanHouse(textures, wall, roof, 0.96);
+      h.position.set(hx, 0, hz);
+      h.rotation.y = rot;
+      root.add(h);
+      addBoxCollider(colliders, hx, hz, 5.8, 4.2);
+      clearZones.push({ x: hx, z: hz, r: 13 });
+    }
+
+    const nwTownhomes = createTownhouseRow(textures, [0xa85542, 0x5c7285, 0xc7a77b]);
+    nwTownhomes.position.set(-108, 0, -40);
+    nwTownhomes.rotation.y = Math.PI;
+    root.add(nwTownhomes);
+    addBoxCollider(colliders, -108, -40, 8.0, 4.2);
+    clearZones.push({ x: -108, z: -40, r: 15 });
+    landmarks.push({ x: -108, z: -40, label: 'Kensington NW' });
+
+    const nwDepot = createGasStationDepot(textures);
+    nwDepot.position.set(-206, 0, -44);
+    root.add(nwDepot);
+    addBoxCollider(colliders, -206, -48.6, 5.8, 3.2);
+    clearZones.push({ x: -206, z: -44, r: 17 });
+    landmarks.push({ x: -206, z: -44, label: 'NW Glizzys Depot' });
+
+    // =========================================================================
+    // QUADRANT 2: NE (YYC Int'l Airport, Sunridge, Deerfoot) — x > 0, z < 0
+    // =========================================================================
+    // YYC Runway tarmac strictly inside NE block (x=96..185, z=-255..-165)
+    const runway = new THREE.Mesh(
+      new THREE.PlaneGeometry(68, 18),
+      new THREE.MeshStandardMaterial({ color: 0x262c32, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1 }),
+    );
+    runway.rotation.x = -Math.PI / 2;
+    runway.position.set(140.5, 0.048, -210);
+    runway.receiveShadow = true;
+    root.add(runway);
+    const rwyLine = new THREE.Mesh(
+      new THREE.PlaneGeometry(58, 0.9),
+      new THREE.MeshBasicMaterial({ color: 0xf0ede6 }),
+    );
+    rwyLine.rotation.x = -Math.PI / 2;
+    rwyLine.position.set(140.5, 0.056, -210);
+    root.add(rwyLine);
+
+    const jetA = createAirportJet();
+    jetA.position.set(122, 0, -190);
+    jetA.rotation.y = Math.PI / 2;
+    root.add(jetA);
+    addBoxCollider(colliders, 122, -190, 6.0, 6.0);
+
+    const jetB = createAirportJet();
+    jetB.position.set(158, 0, -230);
+    jetB.rotation.y = -Math.PI / 2;
+    root.add(jetB);
+    addBoxCollider(colliders, 158, -230, 6.0, 6.0);
+
+    const yycAtc = createControlTower();
+    yycAtc.position.set(120, 0, -234);
+    root.add(yycAtc);
+    addBoxCollider(colliders, 120, -234, 3.8, 3.8);
+    clearZones.push({ x: 140.5, z: -210, r: 42 });
+    landmarks.push({ x: 140.5, z: -210, label: 'YYC Airport (NE)' });
+
+    // Sunridge / Marlborough commercial & brick blocks
+    const neBlocks: Array<[number, number, number, number, number, number, number, number]> = [
+      [48, -122, 14, 14, 12, 0x7a5748, 0x2f6b55, 0],
+      [140, -122, 16, 15, 12, 0x625a52, 0xb85233, Math.PI],
+      [220, -122, 14, 13, 11, 0x8a5143, 0x3b5978, -Math.PI / 2],
+      [220, -208, 13, 12, 11, 0x6a6157, 0xc96228, -Math.PI / 2],
+    ];
+    for (const [bx, bz, bw, bh, bd, brick, awning, rot] of neBlocks) {
+      const blk = createCityCornerBlock(bw, bh, bd, brick, awning, textures);
+      blk.position.set(bx, 0, bz);
+      blk.rotation.y = rot;
+      root.add(blk);
+      addBoxCollider(colliders, bx, bz, bw * 0.54, bd * 0.54);
+      clearZones.push({ x: bx, z: bz, r: Math.max(bw, bd) + 5 });
+    }
+    landmarks.push({ x: 140, z: -122, label: 'Sunridge Plaza (NE)' });
+
+    const neTownhomes = createTownhouseRow(textures, [0x4b6375, 0xbfa37a, 0x9e5440]);
+    neTownhomes.position.set(48, 0, -210);
+    neTownhomes.rotation.y = 0;
+    root.add(neTownhomes);
+    addBoxCollider(colliders, 48, -210, 8.0, 4.2);
+    clearZones.push({ x: 48, z: -210, r: 15 });
+
+    const neDepot = createGasStationDepot(textures);
+    neDepot.position.set(48, 0, -40);
+    root.add(neDepot);
+    addBoxCollider(colliders, 48, -44.6, 5.8, 3.2);
+    clearZones.push({ x: 48, z: -40, r: 17 });
+    landmarks.push({ x: 48, z: -40, label: 'NE Glizzys Depot' });
+
+    // =========================================================================
+    // QUADRANT 3: SW (Downtown Core, Calgary Tower, Beltline, Marda Loop)
+    // =========================================================================
     const plaza = new THREE.Mesh(
-      new THREE.CylinderGeometry(34, 34, 0.12, 36),
+      new THREE.CylinderGeometry(28, 28, 0.12, 36),
       new THREE.MeshStandardMaterial({ color: 0x3b434b, roughness: 0.84 }),
     );
-    plaza.position.set(0, 0.06, 0);
+    plaza.position.set(-35, 0.06, 116);
     plaza.receiveShadow = true;
     root.add(plaza);
     const tower = createCalgaryTower();
-    tower.position.set(0, 0, 0);
+    tower.position.set(-35, 0, 116);
     root.add(tower);
-    addBoxCollider(colliders, 0, 0, 9.6, 9.6);
-    clearZones.push({ x: 0, z: 0, r: 38 });
-    landmarks.push({ x: 0, z: 0, label: 'Calgary Tower' });
+    addBoxCollider(colliders, -35, 116, 9.6, 9.6);
+    clearZones.push({ x: -35, z: 116, r: 34 });
+    landmarks.push({ x: -35, z: 116, label: 'Calgary Tower (SW)' });
 
-    // Saddledome arena in SE quadrant
-    const dome = createSaddledome();
-    dome.position.set(56, 0, 80);
-    root.add(dome);
-    addBoxCollider(colliders, 56, 80, 16.5, 16.5);
-    clearZones.push({ x: 56, z: 80, r: 24 });
-    landmarks.push({ x: 56, z: 80, label: 'Saddledome' });
-
-    // Centre St Peace-style north crossing
-    const northBridge = createPeaceBridge(34);
-    northBridge.position.set(0, 0, -96);
-    root.add(northBridge);
-    landmarks.push({ x: 0, z: -96, label: 'Bow River Bridge' });
-
-    // Downtown office towers framing the Calgary Tower ring
-    const towers: Array<[number, number, number, number, number, number]> = [
-      [-56, -12, 14, 28, 14, 0x456078],
-      [-56, 16, 12, 22, 12, 0x556c7d],
-      [56, -14, 15, 34, 15, 0x3c5870],
-      [56, 16, 13, 24, 13, 0x5b6b78],
-      [-52, -72, 14, 18, 12, 0x4b6275],
-      [54, -72, 14, 20, 12, 0x4f687a],
-      [-58, 80, 16, 22, 14, 0x425668],
-      [-122, 0, 15, 26, 16, 0x4a5e70],
-      [122, 0, 16, 30, 16, 0x3f5669],
+    // Downtown pseudo-3D skyline towers (14 St to Centre St, Bow River to 17 Ave)
+    const swTowers: Array<[number, number, number, number, number, number]> = [
+      [-110, 38, 15, 30, 14, 0x456078],
+      [-36, 36, 16, 38, 15, 0x3c5870],
+      [-110, 116, 14, 24, 14, 0x556c7d],
+      [-18, 36, 12, 26, 12, 0x5b6b78],
+      [-126, 116, 13, 20, 13, 0x4b6275],
+      [-196, 38, 15, 22, 14, 0x425668],
+      [26, 38, 15, 28, 14, 0x3f5669], // Adjacent Centre St skyline tower
+      [56, 36, 14, 24, 14, 0x4a5e70],
     ];
-    for (const [tx, tz, tw, th, td, col] of towers) {
+    for (const [tx, tz, tw, th, td, col] of swTowers) {
       const b = createDowntownTower(tw, th, td, col);
       b.position.set(tx, 0, tz);
       root.add(b);
@@ -386,52 +593,107 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
       clearZones.push({ x: tx, z: tz, r: Math.max(tw, td) + 5 });
     }
 
-    // Kensington / Beltline City Corner Blocks, Townhouses & Glizzys Depot
-    const calgaryBlocks: Array<[number, number, number, number, number, number, number, number]> = [
-      [-28, 78, 13, 12, 11, 0x8c4f41, 0x2f6b55, 0],
-      [26, -72, 13, 14, 11, 0x70584b, 0x3b5978, Math.PI],
-      [-26, -72, 12, 11, 10, 0x996547, 0xb85233, Math.PI],
-      [122, 74, 13, 13, 11, 0x625a52, 0x2d5e50, -Math.PI / 2],
+    // Beltline low-rise brick corner blocks & rowhouses
+    const swBlocks: Array<[number, number, number, number, number, number, number, number]> = [
+      [-110, 208, 14, 12, 11, 0x8c4f41, 0x2f6b55, 0],
+      [-36, 208, 14, 13, 11, 0x996547, 0xb85233, Math.PI],
+      [-198, 116, 13, 12, 11, 0x70584b, 0x3b5978, Math.PI / 2],
     ];
-    for (const [bx, bz, bw, bh, bd, brick, awning, rot] of calgaryBlocks) {
+    for (const [bx, bz, bw, bh, bd, brick, awning, rot] of swBlocks) {
       const blk = createCityCornerBlock(bw, bh, bd, brick, awning, textures);
       blk.position.set(bx, 0, bz);
       blk.rotation.y = rot;
       root.add(blk);
       addBoxCollider(colliders, bx, bz, bw * 0.54, bd * 0.54);
-      clearZones.push({ x: bx, z: bz, r: Math.max(bw, bd) + 4 });
+      clearZones.push({ x: bx, z: bz, r: Math.max(bw, bd) + 5 });
+    }
+    landmarks.push({ x: -110, z: 208, label: 'Beltline / 17 Ave (SW)' });
+
+    const swHouses: Array<[number, number, number, number, number]> = [
+      [-204, 194, Math.PI / 2, 0xd8cfc2, 0x3b4854],
+      [-204, 224, Math.PI / 2, 0xc7d2d9, 0x5c3728],
+      [-182, 224, Math.PI, 0xe0d4be, 0x354d3e],
+    ];
+    for (const [hx, hz, rot, wall, roof] of swHouses) {
+      const h = createSuburbanHouse(textures, wall, roof, 0.96);
+      h.position.set(hx, 0, hz);
+      h.rotation.y = rot;
+      root.add(h);
+      addBoxCollider(colliders, hx, hz, 5.8, 4.2);
+      clearZones.push({ x: hx, z: hz, r: 13 });
+    }
+    landmarks.push({ x: -204, z: 208, label: 'Marda Loop (SW)' });
+
+    // =========================================================================
+    // QUADRANT 4: SE (Saddledome, Stampede, East Village, Inglewood, Ogden)
+    // =========================================================================
+    const dome = createSaddledome();
+    dome.position.set(48, 0, 116);
+    root.add(dome);
+    addBoxCollider(colliders, 48, 116, 16.5, 16.5);
+    clearZones.push({ x: 48, z: 116, r: 24 });
+    landmarks.push({ x: 48, z: 116, label: 'Saddledome (SE)' });
+
+    const seBlocks: Array<[number, number, number, number, number, number, number, number]> = [
+      [140, 38, 14, 12, 11, 0x625a52, 0x2d5e50, 0],
+      [220, 38, 14, 13, 11, 0x8c4f41, 0xc96228, -Math.PI / 2],
+      [48, 208, 15, 14, 12, 0x70584b, 0x3b5978, Math.PI],
+    ];
+    for (const [bx, bz, bw, bh, bd, brick, awning, rot] of seBlocks) {
+      const blk = createCityCornerBlock(bw, bh, bd, brick, awning, textures);
+      blk.position.set(bx, 0, bz);
+      blk.rotation.y = rot;
+      root.add(blk);
+      addBoxCollider(colliders, bx, bz, bw * 0.54, bd * 0.54);
+      clearZones.push({ x: bx, z: bz, r: Math.max(bw, bd) + 5 });
+    }
+    landmarks.push({ x: 140, z: 38, label: 'Inglewood (SE)' });
+
+    const seTownhomes = createTownhouseRow(textures, [0x9e5440, 0x4b6375, 0xbfa37a]);
+    seTownhomes.position.set(220, 0, 116);
+    seTownhomes.rotation.y = -Math.PI / 2;
+    root.add(seTownhomes);
+    addBoxCollider(colliders, 220, 116, 4.4, 8.0);
+    clearZones.push({ x: 220, z: 116, r: 15 });
+
+    const seHouses: Array<[number, number, number, number, number]> = [
+      [140, 208, Math.PI, 0xd4c7ba, 0x4b3f39],
+      [218, 208, -Math.PI / 2, 0xc9d3d6, 0x3b4854],
+      [218, 230, -Math.PI / 2, 0xd8cfc2, 0x61392d],
+    ];
+    for (const [hx, hz, rot, wall, roof] of seHouses) {
+      const h = createSuburbanHouse(textures, wall, roof, 0.96);
+      h.position.set(hx, 0, hz);
+      h.rotation.y = rot;
+      root.add(h);
+      addBoxCollider(colliders, hx, hz, 5.8, 4.2);
+      clearZones.push({ x: hx, z: hz, r: 13 });
     }
 
-    const beltlineRows = createTownhouseRow(textures, [0x9e5440, 0x4b6375, 0xbfa37a]);
-    beltlineRows.position.set(-122, 0, 74);
-    beltlineRows.rotation.y = Math.PI / 2;
-    root.add(beltlineRows);
-    addBoxCollider(colliders, -122, 74, 4.4, 8.0);
-    clearZones.push({ x: -122, z: 74, r: 15 });
-    landmarks.push({ x: -122, z: 74, label: 'Beltline Rowhouses' });
+    const seDepot = createGasStationDepot(textures);
+    seDepot.position.set(140, 0, 116);
+    root.add(seDepot);
+    addBoxCollider(colliders, 140, 111.4, 5.8, 3.2);
+    clearZones.push({ x: 140, z: 116, r: 17 });
+    landmarks.push({ x: 140, z: 116, label: 'SE Glizzys Depot' });
 
-    const calgaryDepot = createGasStationDepot(textures);
-    calgaryDepot.position.set(22, 0, 76);
-    root.add(calgaryDepot);
-    addBoxCollider(colliders, 22, 71.4, 5.8, 3.2);
-    clearZones.push({ x: 22, z: 76, r: 16 });
-    landmarks.push({ x: 22, z: 76, label: 'Glizzys Depot' });
-
+    // Checkpoints spanning all four Calgary quadrants (NW, NE, SW, SE)
     waypoints = [
-      [0, 32],
-      [96, 48],
-      [96, -48],
-      [0, -48],
-      [-96, -48],
-      [-96, 48],
-      [0, 108],
-      [96, 108],
+      [-70, -165], // NW Huntington Hills
+      [-150, -78], // NW Crowchild / 16 Ave
+      [96, -165],  // NE YYC Airport
+      [185, -78],  // NE Deerfoot / 16 Ave
+      [185, 72],   // SE Deerfoot / 9 Ave
+      [96, 162],   // SE Saddledome / 17 Ave
+      [-70, 162],  // SW Calgary Tower / 17 Ave
+      [-150, 72],  // SW Downtown / Crowchild
     ];
+    // Continuous outer Stoney-style perimeter patrol loop spanning NW -> NE -> SE -> SW
     patrolLoop = [
-      [-96, -48],
-      [96, -48],
-      [96, 108],
-      [-96, 108],
+      [-255, -255],
+      [255, -255],
+      [255, 255],
+      [-255, 255],
     ];
   } else if (mapId === 'kananaskis_pass') {
     // =========================================================================
@@ -1035,7 +1297,7 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
 
   // Scatter instanced snow-dusted spruce pines organically across open alpine ground & perimeter
   const trees: Array<{ x: number; z: number; scale: number }> = [];
-  const treeTarget = mapId === 'downtown_calgary' ? 110 : 210;
+  const treeTarget = mapId === 'downtown_calgary' ? 260 : 210;
   let seed = mapId === 'bow_valley' ? 1337 : mapId === 'downtown_calgary' ? 4242 : 9001;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -1043,7 +1305,8 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
   };
 
   let attempts = 0;
-  while (trees.length < treeTarget && attempts < 1400) {
+  const maxAttempts = mapId === 'downtown_calgary' ? 2600 : 1400;
+  while (trees.length < treeTarget && attempts < maxAttempts) {
     attempts++;
     const angle = rand() * Math.PI * 2;
     const r = 18 + Math.sqrt(rand()) * (info.worldRadius + 16);

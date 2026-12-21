@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createLayeredTerrainPack, LayeredTerrainPack } from './terrainLayers';
 
 export const TEXTURE_ASSET_PATHS = {
   brickFacade: '/src/assets/images/urban_brick_texture_1797622302769.jpg',
@@ -36,6 +37,7 @@ export interface ProceduralTextureSet {
   waterGlacial: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
   garageBay: THREE.CanvasTexture;
+  terrainLayers: LayeredTerrainPack;
   resolutionLabel: string;
   dispose: () => void;
 }
@@ -498,6 +500,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   const waterGlacial = makeWaterTexture(anisotropy);
   const contactShadow = makeContactShadowTexture(anisotropy);
   const garageBay = makeGarageBayTexture(anisotropy);
+  const terrainLayers = createLayeredTerrainPack(renderer);
 
   return {
     groundAlpine,
@@ -521,7 +524,8 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     waterGlacial,
     contactShadow,
     garageBay,
-    resolutionLabel: `11 PBR Scans · ${targetSize}px Canvas (${anisotropy}x Aniso + Bump)`,
+    terrainLayers,
+    resolutionLabel: `11 PBR Scans + 7 Layered Terrain Maps · ${targetSize}px (${anisotropy}x Aniso)`,
     dispose: () => {
       groundAlpine.dispose();
       groundUrban.dispose();
@@ -545,6 +549,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
       waterGlacial.dispose();
       contactShadow.dispose();
       garageBay.dispose();
+      terrainLayers.dispose();
     },
   };
 }

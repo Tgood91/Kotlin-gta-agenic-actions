@@ -15,10 +15,30 @@ import {
   GAT_RP_MUSE_CUSTOM_CONTENT_LUA,
 } from '../game/gatRpMuseImport';
 import {
+  ECONOMY,
+  JDM_BEHEMOTH_8,
+  JDM_CATALOG_6,
+  STANDALONE_SHOPS,
+  TEFLON_PRICES,
+  VEHICLE_SPEEDS_MS,
+  WIRED_WEAPONS,
+} from '../game/calgaryCore';
+import { runGoldenParitySuite } from '../game/goldenParity';
+import {
   computeLuaMarketPrice,
   DEFAULT_MARKETPLACE_LUA,
   evaluateLuaMarketplace,
 } from '../game/luaMarketplace';
+import {
+  BASE_SEPOLIA_EXPLORER,
+  buildEip712Payload,
+  computeManifestSha256,
+  DeployedContractRefs,
+  isValidEvmAddress,
+  loadContractRefs,
+  saveContractRefs,
+  verifyMarketplaceIntegrity,
+} from '../game/marketplaceVerification';
 import { ON_FOOT_WEAPONS, TEFLON_ARMOUR_SPEC } from '../game/onFootWeapons';
 import {
   GarageTab,
@@ -85,17 +105,71 @@ export const GarageModal: React.FC<GarageModalProps> = ({
   const [weaponSubTab, setWeaponSubTab] = useState<'onfoot' | 'turrets'>('onfoot');
   const [marketCategory, setMarketCategory] = useState<'All' | LuaMarketCategory>('All');
   const [marketSearch, setMarketSearch] = useState('');
-  const [luaView, setLuaView] = useState<'none' | 'market_lua' | 'gatekeeper_lua'>('none');
+  const [luaView, setLuaView] = useState<'none' | 'market_lua' | 'gatekeeper_lua' | 'core_parity' | 'contracts'>('none');
   const [luaDraft, setLuaDraft] = useState(save.luaScriptOverride ?? DEFAULT_MARKETPLACE_LUA);
   const [gatekeeperDraft, setGatekeeperDraft] = useState(
     save.customContentLuaOverride ?? GAT_RP_MUSE_CUSTOM_CONTENT_LUA,
   );
   const [marketTick, setMarketTick] = useState(1);
+  const [contractRefs, setContractRefs] = useState<DeployedContractRefs>(() => loadContractRefs());
+  const [manifestHash, setManifestHash] = useState<string | null>(null);
+  const [copiedNote, setCopiedNote] = useState<string | null>(null);
 
   const activeLuaSource = save.luaScriptOverride ?? DEFAULT_MARKETPLACE_LUA;
   const parsedMarket = useMemo(() => evaluateLuaMarketplace(activeLuaSource), [activeLuaSource]);
   const draftCheck = useMemo(() => evaluateLuaMarketplace(luaDraft), [luaDraft]);
   const gatekeeperResult = useMemo(() => executeCustomContentLua(gatekeeperDraft), [gatekeeperDraft]);
+  const parityReport = useMemo(() => runGoldenParitySuite(), []);
+  const verificationReport = useMemo(
+    () => verifyMarketplaceIntegrity(parsedMarket.items, contractRefs),
+    [parsedMarket.items, contractRefs],
+  );
+
+  const updateContractRef = (key: keyof DeployedContractRefs, value: string) => {
+    setContractRefs((prev) => {
+      const next = { ...prev, [key]: value };
+      saveContractRefs(next);
+      return next;
+    });
+    setManifestHash(null);
+  };
+
+  const handleComputeDigest = async () => {
+    const hash = await computeManifestSha256(parsedMarket.items, contractRefs);
+    setManifestHash(hash);
+  };
+
+  const handleDownloadManifest = () => {
+    const eip712 = buildEip712Payload(contractRefs);
+    const body = JSON.stringify(
+      {
+        ...verificationReport,
+        manifestSha256: manifestHash,
+        contracts: contractRefs,
+        eip712TypedData: eip712,
+      },
+      null,
+      2,
+    );
+    const blob = new Blob([body], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'calgary-gta-base-sepolia-manifest.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyEip712 = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(buildEip712Payload(contractRefs), null, 2));
+      setCopiedNote('Copied EIP-712 JSON');
+      window.setTimeout(() => setCopiedNote(null), 1800);
+    } catch {
+      setCopiedNote('Copy blocked');
+      window.setTimeout(() => setCopiedNote(null), 1800);
+    }
+  };
 
   const currentMapInfo = getMapInfo(save.currentMap);
 
@@ -389,7 +463,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   </button>
                 </div>
                 <span className="text-[11px] font-mono-num text-[#9cb0be]">
-                  Press V to step out · 1–7 to switch · R to reload
+                  Press V to step out · 1–8 to switch · R to reload
                 </span>
               </div>
 
@@ -443,7 +517,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     </div>
                   </div>
 
-                  {/* All 7 WEAPONS-SPECS.md Firearms */}
+                  {/* All On-Foot Firearms */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {ON_FOOT_WEAPONS.map((fw, idx) => {
                       const owned = save.ownedOnFootWeapons.includes(fw.id);
@@ -455,17 +529,31 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           className={`p-4 rounded-xl border flex flex-col justify-between ${
                             equipped
                               ? 'border-[#e89b3c]/70 bg-[#1a242c]'
-                              : 'border-white/10 bg-[#182128]'
+                              : fw.betaFree
+                                ? 'border-[#a855f7]/55 bg-[#19202a]'
+                                : 'border-white/10 bg-[#182128]'
                           }`}
                         >
                           <div>
-                            <div className="flex items-baseline justify-between gap-2">
+                            <div className="flex items-start justify-between gap-2">
                               <h4 className="font-display text-base font-bold text-[#f6f3ed]">
                                 <span className="text-[#9cb0be] font-mono-num mr-1.5">[{idx + 1}]</span>
                                 {fw.name}
                               </h4>
-                              <span className="text-xs text-[#9cb0be] shrink-0">{fw.category}</span>
+                              <div className="flex flex-col items-end gap-1 shrink-0">
+                                {fw.betaFree && (
+                                  <span className="px-2 py-0.5 rounded bg-[#a855f7] text-[#11171c] text-[10px] font-extrabold tracking-wide uppercase">
+                                    FREE · BETA
+                                  </span>
+                                )}
+                                <span className="text-[11px] text-[#9cb0be]">{fw.category}</span>
+                              </div>
                             </div>
+                            {fw.stars ? (
+                              <div className="mt-1 text-xs tracking-wider text-[#f0b254]" aria-label={`${fw.stars} stars`}>
+                                {'★'.repeat(fw.stars)}
+                              </div>
+                            ) : null}
                             <p className="text-xs text-[#b5c2cb] mt-1.5 leading-relaxed">{fw.notes}</p>
                             <div className="mt-3 grid grid-cols-4 gap-2 text-[11px] font-mono-num text-[#d5dee4]">
                               <div>
@@ -474,12 +562,12 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                               </div>
                               <div>
                                 <div className="text-[#8ba0ae]">Damage</div>
-                                <div>{fw.pellets > 1 ? `${fw.damage}×${fw.pellets}` : fw.damage}</div>
+                                <div>{fw.pellets > 1 ? `${fw.damage}×${fw.pellets}` : `-${fw.damage}`}</div>
                               </div>
                               <div>
                                 <div className="text-[#8ba0ae]">vs Teflon</div>
                                 <div className={fw.ignoresArmour ? 'text-[#f0b254]' : ''}>
-                                  {fw.ignoresArmour ? 'Ignores' : fw.vsTeflon}
+                                  {fw.ignoresArmour ? 'Ignores' : `-${fw.vsTeflon}`}
                                 </div>
                               </div>
                               <div>
@@ -494,10 +582,14 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                               {owned
                                 ? equipped
                                   ? 'Equipped On-Foot'
-                                  : 'Owned in Holster'
-                                : fw.price === 0
-                                  ? 'Starter Sidearm'
-                                  : `${fw.price.toLocaleString()} Silver`}
+                                  : fw.betaFree
+                                    ? 'Unlocked · Beta Free'
+                                    : 'Owned in Holster'
+                                : fw.betaFree
+                                  ? 'FREE · Beta'
+                                  : fw.price === 0
+                                    ? 'Starter Sidearm'
+                                    : `${fw.price.toLocaleString()} Silver`}
                             </span>
                             <button
                               type="button"
@@ -511,7 +603,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                                     : 'bg-white/6 text-white/35 cursor-not-allowed'
                               }`}
                             >
-                              {equipped ? 'Equipped' : owned ? 'Equip' : 'Buy & Equip'}
+                              {equipped ? 'Equipped' : owned ? 'Equip' : fw.betaFree ? 'Claim Free' : 'Buy & Equip'}
                             </button>
                           </div>
                         </div>
@@ -721,8 +813,217 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     <Code2 className="w-3.5 h-3.5" />
                     <span>Edit marketplace.lua</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setLuaView((v) => (v === 'core_parity' ? 'none' : 'core_parity'))}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      luaView === 'core_parity'
+                        ? 'bg-[#e89b3c] text-[#11171c]'
+                        : 'bg-white/8 hover:bg-white/14 text-[#e4ecf2]'
+                    }`}
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>Core v4.1 &amp; Parity ({parityReport.passed}/{parityReport.total})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLuaView((v) => (v === 'contracts' ? 'none' : 'contracts'))}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      luaView === 'contracts'
+                        ? 'bg-[#e89b3c] text-[#11171c]'
+                        : 'bg-white/8 hover:bg-white/14 text-[#e4ecf2]'
+                    }`}
+                  >
+                    <span>🔐 Verify Contracts ({verificationReport.passedCount}/{verificationReport.totalCount})</span>
+                  </button>
                 </div>
               </div>
+
+              {/* Base Sepolia (84532) Marketplace Contract Verification Console */}
+              {luaView === 'contracts' && (
+                <div className="p-4 rounded-xl border border-[#e89b3c]/40 bg-[#0e1419] space-y-3 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-[#f5f2eb]">
+                        Marketplace Verification · Base Sepolia ({verificationReport.chainId})
+                      </div>
+                      <div className="text-[11px] text-[#9ab0be] mt-0.5">
+                        Spec: <span className="font-mono-num">contracts/CalgaryMarketplace.sol</span> · No mainnet broadcast or private keys in client.
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-md font-mono-num text-[11px] font-bold border ${
+                        verificationReport.deploymentStatus === 'NOT_DEPLOYED'
+                          ? 'bg-[#2e2018] text-[#f5d29c] border-[#e89b3c]/45'
+                          : 'bg-[#162833] text-[#7cc6e8] border-[#5ec8f2]/45'
+                      }`}
+                    >
+                      {verificationReport.deploymentStatus === 'NOT_DEPLOYED'
+                        ? 'NOT DEPLOYED — AWAITING WALLET'
+                        : 'ADDRESSES SET — VERIFY ON BASESCAN'}
+                    </span>
+                  </div>
+
+                  {/* Live Structural Invariant Checks */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {verificationReport.checks.map((chk) => (
+                      <div
+                        key={chk.id}
+                        className="p-2.5 rounded-lg bg-white/5 border border-white/10 flex items-start gap-2"
+                      >
+                        <span className="text-sm leading-none shrink-0 mt-0.5">
+                          {chk.passed ? '✅' : '⚠️'}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#f5f2eb] text-[11px]">{chk.label}</div>
+                          <div className="text-[10px] font-mono-num text-[#9ab0be] break-words mt-0.5">
+                            {chk.detail}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Optional Base Sepolia Contract Addresses (User-Supplied After Real Deployment) */}
+                  <div className="p-3 rounded-lg bg-black/25 border border-white/10 space-y-2">
+                    <div className="text-[11px] font-semibold text-[#f5f2eb]">
+                      Deployed Base Sepolia Addresses (leave blank until deployed)
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      {(
+                        [
+                          { key: 'marketplaceAddress', label: 'CalgaryMarketplace (0x...)' },
+                          { key: 'silverPegAddress', label: 'SilverPeg / USDC Mock (0x...)' },
+                          { key: 'jobClaimsAddress', label: 'JobClaims Verifier (0x...)' },
+                        ] as const
+                      ).map((field) => {
+                        const val = contractRefs[field.key];
+                        const trimmed = val.trim();
+                        const valid = isValidEvmAddress(trimmed);
+                        return (
+                          <div key={field.key} className="space-y-1">
+                            <label className="text-[10px] text-[#9ab0be] block">{field.label}</label>
+                            <input
+                              type="text"
+                              value={val}
+                              onChange={(e) => updateContractRef(field.key, e.target.value)}
+                              placeholder="0x..."
+                              className="w-full px-2.5 py-1.5 rounded bg-[#0c1116] border border-white/15 text-[11px] font-mono-num text-[#f5f2eb] placeholder:text-white/25 focus:outline-none focus:border-[#e89b3c]"
+                            />
+                            {trimmed.length > 0 && valid && (
+                              <a
+                                href={`${BASE_SEPOLIA_EXPLORER}/address/${trimmed}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[10px] text-[#7cc6e8] hover:underline inline-block"
+                              >
+                                Inspect on BaseScan Sepolia ↗
+                              </a>
+                            )}
+                            {trimmed.length > 0 && !valid && (
+                              <div className="text-[10px] text-[#f08b54]">Invalid 0x address</div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Real SHA-256 Digest + EIP-712 Export Actions */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleComputeDigest}
+                        className="px-3 py-1.5 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] font-semibold text-[11px] cursor-pointer"
+                      >
+                        Compute SHA-256 Digest
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCopyEip712}
+                        className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-[#e4ecf2] font-medium text-[11px] cursor-pointer"
+                      >
+                        {copiedNote ?? 'Copy EIP-712 JobClaim'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadManifest}
+                        className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-[#e4ecf2] font-medium text-[11px] cursor-pointer"
+                      >
+                        Download Manifest JSON
+                      </button>
+                    </div>
+                    {manifestHash && (
+                      <div className="text-[10px] font-mono-num text-[#6ee7a8] break-all">
+                        SHA-256: {manifestHash.slice(0, 20)}…{manifestHash.slice(-12)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Calgary Core v4.1 + Golden Cases Parity Console */}
+              {luaView === 'core_parity' && (
+                <div className="p-4 rounded-xl border border-[#5ec8f2]/35 bg-[#0e1419] space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-[#f5f2eb]">
+                        lua/calgary_core.lua v4.1 · parity/golden_cases.lua v{parityReport.version}
+                      </div>
+                      <div className="text-[11px] font-mono-num text-[#9ab0be] mt-0.5">
+                        Chain: Base Sepolia ({ECONOMY.BASE_SEPOLIA_CHAIN_ID}) · Lumber: {ECONOMY.LOG_PAYOUT_SILVER} Silver/log · Restock: {ECONOMY.RESTOCK_TARGET_PCT}% / {ECONOMY.RESTOCK_EVERY_HOURS}h · Max Fee Cap: {ECONOMY.MAX_FEE_BPS} bps
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-md font-mono-num font-bold bg-[#1c3329] text-[#6ee7a8] border border-[#3a6b52]">
+                      {parityReport.passed}/{parityReport.total} GOLDEN PASS
+                    </span>
+                  </div>
+
+                  {parityReport.conflicts.length > 0 && (
+                    <div className="p-2.5 rounded-lg bg-[#2e2018] border border-[#e89b3c]/40 text-[11px] text-[#f5d29c] space-y-1">
+                      <div className="font-semibold">Flagged Spec Drifts (Awaiting Sign-off — neither side modified):</div>
+                      {parityReport.conflicts.map((c) => (
+                        <div key={c} className="font-mono-num">• {c}</div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                    <div className="p-2.5 rounded-lg bg-white/5 border border-white/10 space-y-1">
+                      <div className="font-semibold text-[#f5f2eb]">JDM Behemoth 8 (Provisional Silver)</div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-mono-num text-[#c7d6e0]">
+                        {JDM_BEHEMOTH_8.map((car) => (
+                          <div key={car.model} className="flex justify-between">
+                            <span className="truncate">{car.label}</span>
+                            <span className="text-[#f0b254]">{car.priceSilver.toLocaleString()}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="pt-1 border-t border-white/10 text-[#9ab0be]">
+                        Catalog JDM 6: {JDM_CATALOG_6.join(', ')}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-white/5 border border-white/10 space-y-1.5">
+                      <div className="font-semibold text-[#f5f2eb]">Wired v4.1 Weapons &amp; Vehicle Speeds</div>
+                      <div className="space-y-0.5 font-mono-num text-[#c7d6e0]">
+                        {Object.values(WIRED_WEAPONS).map((w) => (
+                          <div key={w.id}>
+                            {w.name}: -{w.damage} ({w.ignoresTeflon ? 'ignores Teflon' : `-${w.teflonDamage} vs Teflon`}, mag {w.magSize})
+                          </div>
+                        ))}
+                      </div>
+                      <div className="pt-1 border-t border-white/10 font-mono-num text-[#9ab0be]">
+                        Teflon: {TEFLON_PRICES.calgary_arms_bank} bank / {TEFLON_PRICES.underground_broker_cash} cash · Speeds (m/s): Compact {VEHICLE_SPEEDS_MS.Compact}, Sedan {VEHICLE_SPEEDS_MS.Sedan}, Sports {VEHICLE_SPEEDS_MS.Sports}, Super {VEHICLE_SPEEDS_MS.Super}, Semi {VEHICLE_SPEEDS_MS.Semi}, Plane {VEHICLE_SPEEDS_MS.Plane}
+                      </div>
+                      <div className="text-[#9ab0be]">
+                        Shops: {STANDALONE_SHOPS.join(' · ')}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Imported Tgood91/gat-rp-muse custom_content.lua Gatekeeper Registry Console */}
               {luaView === 'gatekeeper_lua' && (

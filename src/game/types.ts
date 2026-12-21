@@ -33,6 +33,7 @@ export type OnFootWeaponId =
   | 'mozzburg300'
   | 'mini14_223'
   | 'black_draco_762'
+  | 'stampede_3030'
   | 'winchesstar300'
   | 'rpeeg';
 
@@ -54,6 +55,8 @@ export interface OnFootWeaponSpec {
   price: number;
   color: string;
   notes: string;
+  stars?: number;
+  betaFree?: boolean;
 }
 
 export type UpgradeKey = 'engine' | 'tires' | 'nitro' | 'armor' | 'weapon';
@@ -241,6 +244,8 @@ export interface MiniMapEntity {
   label?: string;
 }
 
+export type CameraViewMode = 'chase' | 'hood' | 'iso';
+
 export interface HudSnapshot {
   speedKmh: number;
   hp: number;
@@ -265,7 +270,7 @@ export interface HudSnapshot {
   isReloading: boolean;
   hasTeflonArmour: boolean;
   wantedLevel: number; // 0..5 GTA stars
-  cameraMode: 'iso' | 'chase';
+  cameraMode: CameraViewMode;
   nearGarage: boolean;
   playerX: number;
   playerZ: number;

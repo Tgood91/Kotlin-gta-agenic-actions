@@ -4,6 +4,7 @@ import {
   GAT_RP_IMPORTED_VEHICLES,
   GAT_RP_IMPORTED_WEAPONS,
 } from './gatRpMuseImport';
+import { BETA_FREE_ON_FOOT_WEAPONS } from './onFootWeapons';
 import {
   CalgaryMapInfo,
   JobSpec,
@@ -249,21 +250,21 @@ export const CALGARY_MAPS: CalgaryMapInfo[] = [
   },
   {
     id: 'downtown_calgary',
-    name: 'Downtown & Stampede Ring',
-    region: 'Calgary Central · Urban Circuit',
+    name: 'Calgary 4-Quadrant (NW·NE·SW·SE)',
+    region: '403 / YYC · Full City Grid',
     elevation: '1,048 m',
     description:
-      'Golden-hour downtown avenues circling the iconic Calgary Tower and Saddledome arena, linked to wide Bow River boulevards and high-speed drift roundabouts.',
-    highlights: ['Calgary Tower Plaza', 'Saddledome Roof', 'Stampede Drift Ring'],
-    worldRadius: 165,
+      'Expanded continuous 4-quadrant Calgary grid spanning Huntington Hills & Nose Hill (NW), YYC Airport & Sunridge (NE), Downtown Calgary Tower & Beltline (SW), and Saddledome & Inglewood (SE), bridged across the Bow River.',
+    highlights: ['NW Huntington Hills & Nose Hill', 'NE YYC Airport & Deerfoot', 'SW Calgary Tower & Beltline', 'SE Saddledome & Inglewood'],
+    worldRadius: 340,
     skyColor: 0xcad9e8,
     fogColor: 0xc8d7e6,
-    fogDensity: 0.0026,
+    fogDensity: 0.00145,
     sunColor: 0xffd194,
     hemiSky: 0x91bce6,
     hemiGround: 0x4a5057,
-    spawnPos: [0, 48],
-    garagePos: [-48, 44],
+    spawnPos: [-48, -165],
+    garagePos: [-96, -165],
   },
   {
     id: 'kananaskis_pass',
@@ -530,7 +531,7 @@ export const DEFAULT_SAVE: SaveData = {
   },
   ownedWeapons: ['autocannon'],
   equippedWeapon: 'autocannon',
-  ownedOnFootWeapons: ['baretta9', 'glizzy19'],
+  ownedOnFootWeapons: ['baretta9', 'glizzy19', 'black_draco_762', 'stampede_3030'],
   equippedOnFootWeapon: 'glizzy19',
   hasTeflonArmour: false,
   upgrades: {
@@ -553,9 +554,14 @@ export function loadSaveData(): SaveData {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return structuredClone(DEFAULT_SAVE);
     const parsed = JSON.parse(raw) as Partial<SaveData>;
+    const existingOnFoot = Array.isArray(parsed.ownedOnFootWeapons)
+      ? parsed.ownedOnFootWeapons
+      : DEFAULT_SAVE.ownedOnFootWeapons;
+    const mergedOnFoot = Array.from(new Set([...existingOnFoot, ...BETA_FREE_ON_FOOT_WEAPONS]));
     return {
       ...structuredClone(DEFAULT_SAVE),
       ...parsed,
+      ownedOnFootWeapons: mergedOnFoot,
       vehiclePaint: {
         ...DEFAULT_SAVE.vehiclePaint,
         ...(parsed.vehiclePaint ?? {}),

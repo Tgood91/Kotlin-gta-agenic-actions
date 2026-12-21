@@ -1,0 +1,42 @@
+{
+  "project": "Calgary GTA — 403/YYC Edition",
+  "network": {
+    "name": "Base Sepolia Testnet",
+    "chainId": 84532,
+    "rpcUrl": "https://sepolia.base.org",
+    "explorerUrl": "https://sepolia.basescan.org",
+    "mainnetBroadcastAllowed": false
+  },
+  "deploymentStatus": "NOT_DEPLOYED",
+  "note": "Awaiting explicit wallet confirmation and gas on Base Sepolia (84532). Never embed private keys or broadcast mainnet without approval.",
+  "contracts": {
+    "CalgaryMarketplace": {
+      "source": "contracts/CalgaryMarketplace.sol",
+      "address": null,
+      "verifiedOnExplorer": false
+    },
+    "SilverPegUsdcMock": {
+      "source": null,
+      "address": null,
+      "verifiedOnExplorer": false
+    },
+    "JobClaimsVerifier": {
+      "source": "contracts/CalgaryMarketplace.sol",
+      "address": null,
+      "verifiedOnExplorer": false
+    }
+  },
+  "invariants": {
+    "microUsdcPerSilver": 5000,
+    "logPayoutSilver": 145,
+    "maxFeeBps": 500,
+    "restockTargetPct": 80,
+    "restockEveryHours": 4,
+    "standaloneShops": [
+      "Tanaz Ammo",
+      "Bushido Supply",
+      "Glizzys Depot",
+      "Tanaz-tummy Express"
+    ]
+  }
+}
