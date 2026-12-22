@@ -51,6 +51,8 @@ The title screen (`src/components/TitleScreen.tsx`) opens on full-bleed **Grand 
 
 ### Real Downtown Calgary
 
+New players start here. Returning players stay on the map they last used.
+
 One game unit is one metre, measured from the Calgary Tower. The area runs from the Bow River to 17 Avenue; the rest of the city is still to come.
 
 - **Streets and buildings**: about 118 km of real streets and alleys and 4,622 buildings with their real outlines. Some heights are estimates where the map has none.

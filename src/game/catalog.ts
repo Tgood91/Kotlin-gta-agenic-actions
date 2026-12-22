@@ -542,7 +542,7 @@ export const DEFAULT_SAVE: SaveData = {
     armor: 1,
     weapon: 1,
   },
-  currentMap: 'bow_valley',
+  currentMap: 'downtown_calgary',
   marketInventory: {},
   luaScriptOverride: null,
   customContentLuaOverride: null,
