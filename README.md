@@ -42,18 +42,38 @@ The title screen (`src/components/TitleScreen.tsx`) opens on full-bleed **Grand 
 
 | Sector ID | Name | Region | Elevation | World Radius | Highlights |
 | --- | --- | --- | --- | --- | --- |
-| `downtown_calgary` | **Calgary 4-Quadrant (NW·NE·SW·SE)** | 403 / YYC · Full City Grid | 1,048 m | `340` | NW Huntington Hills & Nose Hill, NE YYC Airport & Deerfoot, SW Calgary Tower & Beltline, SE Saddledome & Inglewood, 7 Bow River bridges |
+| `downtown_calgary` | **Downtown Calgary** | 403 / YYC · Real Streets | 1,048 m | `1943` | Calgary Tower & Stephen Avenue, Peace Bridge & Prince's Island, Beltline & 17 Avenue, Saddledome & East Village |
 | `bow_valley` | **Bow Valley Foothills** | Calgary West · Cozy Mountain Town | 1,185 m | `155` | Timber lodge village, crimson Peace Bridge crossing, alpine garage & sawmill |
 | `kananaskis_pass` | **Kananaskis & Nose Hill Ridge** | Calgary NW · High Alpine Pass | 1,420 m | `165` | Nose Hill radar ridge, glacial tarn loop, timber snow-shed switchbacks |
 | `chicago_312` | **Chicago 312** | 312 Sector · Lakefront & The Loop | 182 m | `175` | Willis Tower & The Loop, Navy Pier & Cloud Gate Bean, Mt. Fuugee & Geepee woods |
 | `atlanta_1017` | **Atlanta 1017 / 404** | 1017 Sector · Perimeter & Peachtree | 320 m | `175` | Orange I-285 Perimeter, Peachtree St & Capitol, Hartsfield-Jackson runways |
 | `island_312_1017` | **312 ↔ 1017 Island Corridor** | Coastal Mega-Island · Port & Runways | 410 m | `185` | North Port 312 docks, central mountain ring road, South 1017 skyline & airport |
 
-### Calgary 4-Quadrant Spawn & Layout Notes
+### Real Downtown Calgary
 
-- **Spawn (`downtown_calgary`)**: Huntington Hills, NW (`[-48, -165]`, Garage `[-96, -165]`).
-- **Grid Coverage**: Stoney perimeter, 64 Ave NW, 16 Ave / Hwy 1 Trans-Canada band, 9 Ave SW, 17 Ave, Crowchild Trail, 14 St, Centre St N/S divider, Macleod Trail, and Deerfoot Trail.
-- **YYC Airport (NE)**: Placed cleanly inside the NE quadrant block without overlapping Macleod or Deerfoot.
+One game unit is one metre, measured from the Calgary Tower. The area runs from the Bow River to 17 Avenue; the rest of the city is still to come.
+
+- **Streets and buildings**: about 118 km of real streets and alleys and 4,622 buildings with their real outlines. Some heights are estimates where the map has none.
+- **Places**: 1,445 real place names, labelled with Mapbox category ids. Zoom in on the `M` map to see them.
+- **Materials**: brick, stone, glass, slate, asphalt, pavers, canvas and denim, each with colour, normal, roughness and shade maps. Awnings hang on real shop fronts and banners on lamp posts.
+- **Street vehicles**: 29 original designs in `src/game/streetFleet.ts`, from hatchbacks to a fire engine, each with its own size and ride height and denim, canvas or leather seats. They drive in traffic and are not for sale.
+- **Traffic and police** follow the streets, and the map line does too.
+
+Source data: © OpenStreetMap contributors, Open Database License. The credit shows on the minimap and the map screen; keep it there.
+
+| Vendor (all made up) | What they do |
+| --- | --- |
+| 5 food stalls | Food for health, drinks for nitro, and food delivery runs |
+| 3 back-lot dealers | Buy and sell street goods; prices differ by dealer and change every four minutes. Also hot runs, with police |
+| 2 cab stands | Cab shifts: pick up and drop off until you cancel |
+| Lumber mill | Haul boards to a building site; hard hits cost pay |
+| Dispatch van | Downtown ops and courier jobs |
+| Red Mile Racers | Five-checkpoint street race |
+| Parcels, tow yard | Four-stop deliveries, and repo jobs |
+
+Stop at a stall and press `E`, or tap its name on a phone. Street goods trade for in-game Silver only and have no link to the on-chain marketplace.
+
+Rebuild the data with `tools/calgary-map` and the materials with `tools/downtown-textures`.
 
 ### Tracked Project Coverage Figures (Never Derived — Recorded Spec Truth)
 
@@ -130,6 +150,7 @@ Touch controls auto-enable on touch/mobile viewports (`(pointer: coarse)`, mobil
 | Fire Weapon (Turret or On-Foot) | `F` or Mouse Click |
 | Reload On-Foot Firearm | `R` |
 | Quick-Switch Weapons | `1` – `8` |
+| Talk to a Vendor (Downtown) | `E` at the stall |
 | Open Garage / Armory / Marketplace | `G` (or `E` at Garage Bay) |
 | Open GTA Tactical GPS Map & Atlas | `M` |
 | Open Cinematic Photo Mode | `P` |
@@ -147,7 +168,7 @@ Press **`M`** (or tap Map in the **403 Phone** drawer) to open `src/components/C
 - **Toggleable Tactical Layers**:
   - `🛣 Roads` — avenues, highways, and river bridges
   - `📍 POIs` — named landmarks (click to snap waypoint)
-  - `🔥 Heat` — live enemy/boss/wanted radius zones and shaded **NW / NE / SW / SE** quadrant turf tints
+  - `🔥 Heat` — live enemy/boss/wanted radius zones
   - `⛰ Topo` — elevation contour rings (Nose Hill, Rockies, Mt. Fuugee)
   - `📏 Grid` — alphanumeric `A1–F6` grid with live cursor & player coordinate readout
 - **Pan & Zoom**: Drag with mouse or touch, plus `+` / `−` / `⌖` recenter buttons.

@@ -1,3 +1,4 @@
+import { createStreetVehicle, pickStreetVehicle } from './streetFleet';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AlpineAudioSynth } from './audio';
@@ -16,6 +17,18 @@ import {
   VEHICLES,
   WEAPONS,
 } from './catalog';
+import {
+  CityJobId,
+  CityJobPlan,
+  CityVendor,
+  FoodItem,
+  planCityJob,
+  STREET_CARRY_LIMIT,
+  STREET_GOODS,
+  StreetGood,
+  streetPrice,
+} from './cityJobs';
+import { Point, pursue, StreetRider, wander } from './downtown';
 import { LuaMarketItem } from './types';
 import { buildCalgaryMap, BuiltCalgaryMap } from './maps';
 import {
@@ -67,6 +80,8 @@ interface TrafficCar {
   hp: number;
   maxHp: number;
   fireCooldown: number;
+  rider?: StreetRider | null;
+  waited?: number;
 }
 
 interface Projectile {
@@ -102,6 +117,7 @@ interface ActiveEnemy {
   hitFlashTimer: number;
   patrolIndex: number;
   radius: number;
+  rider?: StreetRider | null;
 }
 
 interface ActiveBarricade {
@@ -131,7 +147,7 @@ interface SkidMark {
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onSaveUpdate: (save: SaveData) => void;
-  onRequestModal: (modal: 'garage' | 'map' | 'pause' | 'photo') => void;
+  onRequestModal: (modal: 'garage' | 'map' | 'pause' | 'photo' | 'vendor') => void;
   onModeChange: (mode: GameMode) => void;
 }
 
@@ -271,6 +287,13 @@ export class ChinookGameEngine {
     defeated: number;
     totalTargets: number;
   } | null = null;
+
+  // Vendor job in downtown Calgary: a list of real places to reach
+  private cityJob: { plan: CityJobPlan; index: number; time: number; load: number; done: number; vendor?: CityVendor } | null = null;
+  private pursuitDist: Float64Array | null = null;
+  private pursuitTimer = 0;
+  private route: Point[] | null = null;
+  private routeTimer = 0;
 
   private toastCounter = 0;
   private activeToast: { text: string; tone: 'cash' | 'warn' | 'info' | 'op'; id: number; timer: number } | null = null;
@@ -773,7 +796,7 @@ export class ChinookGameEngine {
 
     const playerR = 0.95;
     for (const [cx, cz] of candidates) {
-      if (Math.hypot(cx, cz) > this.builtMap.worldRadius - 4) continue;
+      if (this.builtMap.city ? this.builtMap.city.blocked(cx, cz, playerR) : Math.hypot(cx, cz) > this.builtMap.worldRadius - 4) continue;
       let blocked = false;
       for (const box of this.builtMap.colliders) {
         if (
@@ -936,8 +959,11 @@ export class ChinookGameEngine {
     this.recomputePlayerStats(true);
 
     let firstTarget: [number, number] | null = null;
+    let timeLimit = spec.timeLimit;
     if (spec.kind === 'delivery' || spec.kind === 'courier') {
       firstTarget = this.pickFarWaypoint();
+      // Real streets are longer: each stop earns the time it takes to drive there.
+      if (this.builtMap.city) timeLimit = 15 + this.legSeconds(firstTarget);
       this.objectiveBeacon.visible = true;
       this.objectiveBeacon.position.set(firstTarget[0], 0, firstTarget[1]);
     } else if (spec.kind === 'barricade_clear') {
@@ -947,7 +973,7 @@ export class ChinookGameEngine {
     this.activeJob = {
       spec,
       progress: 0,
-      timeRemaining: spec.timeLimit,
+      timeRemaining: timeLimit,
       targetPos: firstTarget,
       driftAccumulated: 0,
     };
@@ -992,9 +1018,10 @@ export class ChinookGameEngine {
       }
     } else {
       // Apex Boss: Avalanche Dreadnought + 2 escort drones
-      this.spawnEnemy('boss', 0, -96, 0);
-      this.spawnEnemy('drone', -14, -90, 0);
-      this.spawnEnemy('drone', 14, -90, 0);
+      const [bx, bz] = this.builtMap.city ? this.pickFarWaypoint() : [0, -96];
+      this.spawnEnemy('boss', bx, bz, 0);
+      this.spawnEnemy('drone', bx - 14, bz + 6, 0);
+      this.spawnEnemy('drone', bx + 14, bz + 6, 0);
     }
 
     this.activeOp = {
@@ -1012,6 +1039,220 @@ export class ChinookGameEngine {
     this.clearMissions();
     this.showToast('Active contract cancelled', 'info');
     this.emitHud();
+  }
+
+  // =========================================================================
+  // DOWNTOWN VENDORS & STREET JOBS
+  // =========================================================================
+
+  public getVendor(id: string): CityVendor | undefined {
+    return this.builtMap.vendors?.find((v) => v.id === id);
+  }
+
+  private nearVendor(): CityVendor | null {
+    const x = this.getActivePlayerX();
+    const z = this.getActivePlayerZ();
+    return this.builtMap.vendors?.find((v) => Math.hypot(v.stop[0] - x, v.stop[1] - z) < 8 || Math.hypot(v.x - x, v.z - z) < 7) ?? null;
+  }
+
+  public buyFood(item: FoodItem): boolean {
+    if (this.save.cash < item.price) return false;
+    this.save.cash -= item.price;
+    this.playerHp = Math.min(this.playerMaxHp, this.playerHp + item.heal);
+    this.physics.nitro = Math.min(100, this.physics.nitro + item.nitro);
+    this.audio.playCashReward();
+    this.showToast(`${item.name}: +${item.heal} health${item.nitro ? `, +${item.nitro}% nitro` : ''}`, 'cash');
+    this.commitSave();
+    return true;
+  }
+
+  public tradeStreetGood(vendorId: string, good: StreetGood, buying: boolean): boolean {
+    const bag = this.save.marketInventory;
+    const price = streetPrice(vendorId, good);
+    if (buying) {
+      const carried = STREET_GOODS.reduce((n, g) => n + (bag[g.id] ?? 0), 0);
+      if (this.save.cash < price.buy || carried >= STREET_CARRY_LIMIT) return false;
+      this.save.cash -= price.buy;
+      bag[good.id] = (bag[good.id] ?? 0) + 1;
+    } else {
+      if (!bag[good.id]) return false;
+      this.save.cash += price.sell;
+      if (--bag[good.id] <= 0) delete bag[good.id];
+    }
+    this.audio.playCashReward();
+    this.showToast(buying ? `Bought ${good.name} (-${price.buy} Silver)` : `Sold ${good.name} (+${price.sell} Silver)`, 'cash');
+    if (Math.random() < 0.06) this.addWantedStar(1, 'Someone called in the deal!');
+    this.commitSave();
+    return true;
+  }
+
+  public startCityJob(id: CityJobId, vendorId?: string): boolean {
+    const city = this.builtMap.city;
+    if (!city) return false;
+    this.clearMissions();
+    this.beginCityJob(id, vendorId ? this.getVendor(vendorId) : undefined, 0);
+    this.audio.playComboChime(2);
+    this.emitHud();
+    return true;
+  }
+
+  private beginCityJob(id: CityJobId, vendor: CityVendor | undefined, done: number): void {
+    const plan = planCityJob(this.builtMap.city!, id, { x: this.getActivePlayerX(), z: this.getActivePlayerZ() }, vendor);
+    this.cityJob = { plan, index: 0, time: plan.seconds, load: 100, done, vendor };
+    this.pointBeacon(plan.stops[0].x, plan.stops[0].z);
+    this.showToast(`${plan.title}: ${plan.stops[0].label}`, 'info');
+  }
+
+  private pointBeacon(x: number, z: number): void {
+    this.objectiveBeacon.visible = true;
+    this.objectiveBeacon.position.set(x, 0, z);
+    this.routeTimer = 0;
+  }
+
+  /** Loads that break are on board from the first pick-up, or from the start at the mill. */
+  private carryingLoad(): boolean {
+    return !!this.cityJob?.plan.fragile && (this.cityJob.plan.id === 'lumber' || this.cityJob.index > 0);
+  }
+
+  private legSeconds(target: [number, number]): number {
+    return 12 + (Math.abs(target[0] - this.physics.x) + Math.abs(target[1] - this.physics.z)) / 12;
+  }
+
+  private updateCityJob(dt: number): void {
+    const job = this.cityJob;
+    if (!job) return;
+    job.time -= dt;
+    if (job.time <= 0) {
+      this.clearMissions();
+      this.showToast(`Out of time: ${job.plan.title}`, 'warn');
+      return;
+    }
+    const stop = job.plan.stops[job.index];
+    const d = Math.hypot(this.getActivePlayerX() - stop.x, this.getActivePlayerZ() - stop.z);
+    if (d > (stop.rolling ? 11 : 9) || (!stop.rolling && !this.isOnFoot && this.physics.speed > 7)) return;
+
+    job.index++;
+    this.spawnBurst(stop.x, 1.5, stop.z, 0xf5b041, 10, 11, 0.5, 1.0);
+    if (job.index < job.plan.stops.length) {
+      const next = job.plan.stops[job.index];
+      this.audio.playComboChime(job.index + 1);
+      this.showToast(`${stop.done} Next: ${next.label}`, 'info');
+      this.pointBeacon(next.x, next.z);
+      if (job.plan.heat && job.index === 1) this.addWantedStar(job.plan.heat, stop.done);
+      return;
+    }
+    const quick = 0.8 + 0.4 * (job.time / job.plan.seconds);
+    const whole = job.plan.fragile ? 0.3 + (0.7 * job.load) / 100 : 1;
+    const pay = Math.round(job.plan.pay * quick * whole);
+    this.save.cash += pay;
+    this.save.rep += job.plan.rep;
+    this.save.jobsCompleted++;
+    this.clearMissions();
+    this.audio.playCashReward();
+    if (job.plan.repeat) this.beginCityJob(job.plan.id, job.vendor, job.done + 1);
+    this.showToast(`${stop.done}: +${pay} Silver, +${job.plan.rep} Rep${this.cityJob ? `. Next: ${this.cityJob.plan.stops[0].label}` : ''}`, 'cash');
+    this.commitSave();
+  }
+
+  /** Drives a chaser along real streets, then straight at the player once nothing is in the way. */
+  private chaseOnStreets(m: { x: number; z: number; heading: number; rider?: StreetRider | null }, distance: number, stopAt: number): void {
+    const city = this.builtMap.city!;
+    const dx = this.getActivePlayerX() - m.x;
+    const dz = this.getActivePlayerZ() - m.z;
+    const d = Math.hypot(dx, dz) || 0.001;
+    let clear = d < 70;
+    for (let s = 3; clear && s < d; s += 3) if (city.blocked(m.x + (dx / d) * s, m.z + (dz / d) * s, 1)) clear = false;
+    if (clear) {
+      m.rider = null;
+      m.heading = Math.atan2(-dx, -dz);
+      if (d > stopAt) {
+        m.x += (dx / d) * distance;
+        m.z += (dz / d) * distance;
+      }
+      return;
+    }
+    if (!this.pursuitDist) return;
+    const choose = pursue(city, this.pursuitDist);
+    if (!m.rider) {
+      const first = choose(city.links[city.nearestNode(m.x, m.z)]);
+      if (!first) return;
+      m.rider = new StreetRider(city, first, m.x, m.z);
+    }
+    m.rider.advance(distance, choose);
+    m.x = m.rider.x;
+    m.z = m.rider.z;
+    m.heading = m.rider.heading;
+  }
+
+  private updateCity(dt: number): void {
+    const city = this.builtMap.city;
+    if (!city) return;
+    const px = this.getActivePlayerX();
+    const pz = this.getActivePlayerZ();
+
+    this.pursuitTimer -= dt;
+    const chasers = this.enemies.length > 0 || this.trafficCars.some((c) => c.isPolice);
+    if (chasers && (this.pursuitTimer <= 0 || !this.pursuitDist)) {
+      this.pursuitTimer = 0.8;
+      this.pursuitDist = city.distancesTo(city.nearestNode(px, pz));
+    }
+
+    this.routeTimer -= dt;
+    if (this.routeTimer <= 0) {
+      this.routeTimer = 0.7;
+      const target = this.getPrimaryTargetCoords();
+      this.route = target ? city.route(px, pz, target[0], target[1]) : null;
+    }
+
+    // Keep the streets around the player busy
+    let civilians = 0;
+    for (let i = this.trafficCars.length - 1; i >= 0; i--) {
+      const c = this.trafficCars[i];
+      if (Math.hypot(c.x - px, c.z - pz) > (c.isPolice ? 520 : 430)) {
+        this.scene.remove(c.rig.group);
+        this.trafficCars.splice(i, 1);
+      } else if (!c.isPolice) civilians++;
+    }
+    if (civilians < (this.isSoftwareGl ? 8 : 16)) this.spawnCityCar(px, pz);
+    this.updateCityJob(dt);
+  }
+
+  private spawnCityCar(px: number, pz: number): void {
+    const city = this.builtMap.city!;
+    for (let tries = 0; tries < 12; tries++) {
+      const node = Math.floor(Math.random() * city.nodes.length);
+      const [nx, nz] = city.nodes[node];
+      const d = Math.hypot(nx - px, nz - pz);
+      if (d < 90 || d > 380 || !city.legal[node].length) continue;
+      if (this.trafficCars.some((c) => Math.hypot(c.x - nx, c.z - nz) < 14)) continue;
+      const rider = new StreetRider(city, city.legal[node][Math.floor(Math.random() * city.legal[node].length)]);
+      const colors = ['#c74838', '#3a648a', '#d4a442', '#46735b', '#d8dfe6', '#5c5368', '#2b343d', '#f2c230'];
+      const colorHex = colors[Math.floor(Math.random() * colors.length)];
+      const rig = createStreetVehicle(pickStreetVehicle(), new THREE.Color(colorHex).getHex());
+      this.scene.add(rig.group);
+      this.trafficCars.push({ rig, x: rider.x, z: rider.z, heading: rider.heading, speed: 10 + Math.random() * 4, patrolIndex: 0, colorHex, isPolice: false, hp: 55, maxHp: 55, fireCooldown: 2, rider, waited: 0 });
+      return;
+    }
+  }
+
+  private driveCityCar(car: TrafficCar, dt: number): void {
+    const fx = -Math.sin(car.heading);
+    const fz = -Math.cos(car.heading);
+    const ahead = (x: number, z: number) => {
+      const along = (x - car.x) * fx + (z - car.z) * fz;
+      return along > 1 && along < 9 && Math.abs((x - car.x) * fz - (z - car.z) * fx) < 2.2;
+    };
+    const held = ahead(this.getActivePlayerX(), this.getActivePlayerZ()) || this.trafficCars.some((c) => c !== car && ahead(c.x, c.z));
+    // Two cars can hold each other up at a corner, so nobody waits for ever.
+    car.waited = held ? (car.waited ?? 0) + dt : 0;
+    if (held && car.waited < 4) return;
+    const rider = car.rider!;
+    rider.x = car.x;
+    rider.z = car.z;
+    rider.advance(car.speed * dt, wander(this.builtMap.city!));
+    car.x = rider.x;
+    car.z = rider.z;
+    car.heading = rider.heading;
   }
 
   public resetProgress(): void {
@@ -1194,9 +1435,11 @@ export class ChinookGameEngine {
     this.builtMap = buildCalgaryMap(mapId, this.textures);
     this.scene.add(this.builtMap.root);
     this.spawnAmbientTraffic();
+    this.camera.far = this.builtMap.city ? 7000 : 1200;
+    this.camera.updateProjectionMatrix();
 
     if (resetCar || !this.vehicleRig) {
-      this.physics.reset(info.spawnPos[0], info.spawnPos[1], -Math.PI / 2);
+      this.physics.reset(this.builtMap.spawnPos[0], this.builtMap.spawnPos[1], this.builtMap.spawnHeading ?? -Math.PI / 2);
       this.camFollowYaw = this.physics.heading;
       this.camLookX = this.physics.x;
       this.camLookY = 1.4;
@@ -1269,7 +1512,7 @@ export class ChinookGameEngine {
 
   private spawnAmbientTraffic(): void {
     const loop = this.builtMap.patrolLoop;
-    if (loop.length < 2) return;
+    if (loop.length < 2 || this.builtMap.city) return;
     const palette: Array<[number, string]> = [
       [0xc74838, '#c74838'],
       [0x3a648a, '#3a648a'],
@@ -1319,6 +1562,14 @@ export class ChinookGameEngine {
         bestPt = pt;
       }
     }
+    const city = this.builtMap.city;
+    if (city) {
+      const near = city.nodes.filter((n, i) => {
+        const d = Math.hypot(n[0] - px, n[1] - pz);
+        return d > 90 && d < 200 && city.links[i].length > 0;
+      });
+      bestPt = near.length ? near[Math.floor(Math.random() * near.length)] : city.nodes[city.nearestNode(px + 150, pz)];
+    }
     const rig = createTrafficCarModel(0x1a2026, true, this.textures);
     rig.group.position.set(bestPt[0], 0, bestPt[1]);
     this.scene.add(rig.group);
@@ -1363,6 +1614,8 @@ export class ChinookGameEngine {
   private clearMissions(): void {
     this.activeJob = null;
     this.activeOp = null;
+    this.cityJob = null;
+    this.route = null;
     this.objectiveBeacon.visible = false;
     this.compassArrow.visible = false;
 
@@ -1387,7 +1640,8 @@ export class ChinookGameEngine {
   private pickFarWaypoint(exclude?: [number, number] | null): [number, number] {
     const candidates = this.builtMap.waypoints.filter((pt) => {
       if (exclude && Math.hypot(pt[0] - exclude[0], pt[1] - exclude[1]) < 12) return false;
-      return Math.hypot(pt[0] - this.physics.x, pt[1] - this.physics.z) > 38;
+      const d = Math.hypot(pt[0] - this.physics.x, pt[1] - this.physics.z);
+      return this.builtMap.city ? d > 150 && d < 900 : d > 38;
     });
     const list = candidates.length > 0 ? candidates : this.builtMap.waypoints;
     return list[Math.floor(Math.random() * list.length)];
@@ -1417,6 +1671,7 @@ export class ChinookGameEngine {
     z: number,
     patrolIndex: number,
   ): void {
+    if (this.builtMap.city) ({ x, z } = this.builtMap.city.resolve(x, z, x, z, 2.5));
     const bundle = createEnemyModel(kind, this.textures);
     bundle.group.position.set(x, 0, z);
     this.scene.add(bundle.group);
@@ -1863,6 +2118,16 @@ export class ChinookGameEngine {
 
     if (this.mode === 'title') {
       this.titleOrbitAngle += dt * 0.14;
+      if (this.builtMap.city) {
+        // A slow circle around the downtown skyline
+        const a = this.titleOrbitAngle * 0.35;
+        this.camera.position.set(-150 + Math.cos(a) * 620, 210, -150 + Math.sin(a) * 620);
+        this.camera.lookAt(-150, 70, -150);
+        this.builtMap.update?.(this.camera, -150, -150, 0);
+        this.sunLight.position.set(-105, 72, -118);
+        this.sunLight.target.position.set(-150, 0, -150);
+        return;
+      }
       const radius = 56;
       const focusX = this.builtMap.id === 'bow_valley' ? -4 : 0;
       const focusZ = this.builtMap.id === 'bow_valley' ? 8 : 0;
@@ -1899,7 +2164,8 @@ export class ChinookGameEngine {
         this.isOnFoot = false;
         this.onFootRig.root.visible = false;
         this.recomputePlayerStats(true);
-        this.physics.reset(this.builtMap.garagePos[0], this.builtMap.garagePos[1] + 8, 0);
+        if (this.builtMap.city) this.physics.reset(this.builtMap.garagePos[0], this.builtMap.garagePos[1], this.builtMap.spawnHeading ?? 0);
+        else this.physics.reset(this.builtMap.garagePos[0], this.builtMap.garagePos[1] + 8, 0);
         this.showToast('Discharged at Alpine Garage — Wanted Stars Cleared', 'info');
       }
       this.emitHudThrottled(dt);
@@ -1929,6 +2195,12 @@ export class ChinookGameEngine {
           this.physics.vx *= 0.2;
           this.physics.vz *= 0.2;
         }
+      }
+      if (this.builtMap.city) {
+        const hit = this.builtMap.city.resolve(nextCarX, nextCarZ, this.physics.x, this.physics.z, carR);
+        nextCarX = hit.x;
+        nextCarZ = hit.z;
+        if (hit.hit) this.physics.vx = this.physics.vz = 0;
       }
       this.physics.x = nextCarX;
       this.physics.z = nextCarZ;
@@ -1964,10 +2236,12 @@ export class ChinookGameEngine {
         this.builtMap.colliders,
         this.builtMap.riverBands,
         this.builtMap.worldRadius,
+        this.builtMap.city,
       );
       isBoosting = physRes.isBoosting;
 
       if (physRes.collided && physRes.impactSpeed > 7) {
+        if (this.cityJob && this.carryingLoad()) this.cityJob.load = Math.max(0, this.cityJob.load - physRes.impactSpeed * 1.2);
         this.audio.playImpact(Math.min(1, physRes.impactSpeed / 26));
         this.shakeIntensity = Math.max(this.shakeIntensity, Math.min(0.75, physRes.impactSpeed * 0.025));
         this.spawnBurst(this.physics.x, 0.9, this.physics.z, 0xf2c572, 6, 9, 0.35, 0.7);
@@ -2040,6 +2314,7 @@ export class ChinookGameEngine {
     }
 
     // 5. Update GTA ambient traffic, police chases, Op enemies, projectiles, jobs & particles
+    this.updateCity(dt);
     this.updateTrafficAndPolice(dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
@@ -2157,6 +2432,7 @@ export class ChinookGameEngine {
     // Keep tight shadow frustum centered around active player
     this.sunLight.position.set(activeX + 45, 72, activeZ + 32);
     this.sunLight.target.position.set(activeX, 0, activeZ);
+    this.builtMap.update?.(this.camera, activeX, activeZ, this.cameraMode === 'hood' ? 0 : this.cameraMode === 'iso' ? 11 : 5);
 
     this.emitHudThrottled(dt);
   }
@@ -2262,7 +2538,11 @@ export class ChinookGameEngine {
 
     // World radius boundary clamp
     const distFromCenter = Math.hypot(nextX, nextZ);
-    if (distFromCenter > this.builtMap.worldRadius - 4) {
+    if (this.builtMap.city) {
+      const hit = this.builtMap.city.resolve(nextX, nextZ, this.footX, this.footZ, playerR);
+      nextX = hit.x;
+      nextZ = hit.z;
+    } else if (distFromCenter > this.builtMap.worldRadius - 4) {
       const k = (this.builtMap.worldRadius - 4) / distFromCenter;
       nextX *= k;
       nextZ *= k;
@@ -2354,8 +2634,10 @@ export class ChinookGameEngine {
         const dx = px - tc.x;
         const dz = pz - tc.z;
         const dist = Math.hypot(dx, dz) || 0.001;
-        tc.heading = Math.atan2(-dx, -dz);
-        if (dist > 11) {
+        if (this.builtMap.city) {
+          this.chaseOnStreets(tc, tc.speed * dt, 11);
+        } else if (dist > 11) {
+          tc.heading = Math.atan2(-dx, -dz);
           tc.x += (dx / dist) * tc.speed * dt;
           tc.z += (dz / dist) * tc.speed * dt;
         }
@@ -2384,6 +2666,8 @@ export class ChinookGameEngine {
             });
           }
         }
+      } else if (tc.rider) {
+        this.driveCityCar(tc, dt);
       } else if (loop.length >= 2) {
         // Civilian street cruiser following avenue loop
         const wp = loop[tc.patrolIndex % loop.length];
@@ -2445,8 +2729,8 @@ export class ChinookGameEngine {
 
     // Gentle snow flurries centered near player
     const pos = this.snowPoints.geometry.attributes.position as THREE.BufferAttribute;
-    const cx = this.mode === 'title' ? 0 : this.physics.x;
-    const cz = this.mode === 'title' ? 0 : this.physics.z;
+    const cx = this.mode === 'title' ? 0 : this.getActivePlayerX();
+    const cz = this.mode === 'title' ? 0 : this.getActivePlayerZ();
     for (let i = 0; i < pos.count; i++) {
       let x = pos.getX(i) + dt * 1.4;
       let y = pos.getY(i) - dt * 4.2;
@@ -2550,7 +2834,9 @@ export class ChinookGameEngine {
         const desiredDist = e.kind === 'boss' ? 28 : 20;
         const desiredAngle = Math.atan2(-dxToPlayer, -dzToPlayer);
         e.heading = desiredAngle;
-        if (distToPlayer > desiredDist) {
+        if (this.builtMap.city && e.kind !== 'drone') {
+          this.chaseOnStreets(e, e.speed * speedMult * dt, desiredDist);
+        } else if (distToPlayer > desiredDist) {
           e.x += (dxToPlayer / distToPlayer) * e.speed * speedMult * dt;
           e.z += (dzToPlayer / distToPlayer) * e.speed * speedMult * dt;
         } else if (e.kind === 'drone') {
@@ -2645,7 +2931,7 @@ export class ChinookGameEngine {
       p.z += p.vz * dt;
       p.mesh.position.set(p.x, p.y, p.z);
 
-      let remove = p.life <= 0;
+      let remove = p.life <= 0 || !!this.builtMap.city?.inBuilding(p.x, p.z);
 
       if (!remove && p.fromPlayer) {
         // Check enemy hits
@@ -2767,6 +3053,7 @@ export class ChinookGameEngine {
         this.spawnBurst(this.activeJob.targetPos[0], 1.5, this.activeJob.targetPos[1], 0xf5b041, 10, 11, 0.5, 1.0);
         if (this.activeJob.progress < this.activeJob.spec.targetCount) {
           const next = this.pickFarWaypoint(this.activeJob.targetPos);
+          if (this.builtMap.city) this.activeJob.timeRemaining += this.legSeconds(next);
           this.activeJob.targetPos = next;
           this.objectiveBeacon.position.set(next[0], 0, next[1]);
         }
@@ -2841,8 +3128,11 @@ export class ChinookGameEngine {
       const px = this.getActivePlayerX();
       const pz = this.getActivePlayerZ();
       this.compassArrow.visible = true;
+      // On real streets, point along the route rather than through the buildings.
+      const ahead = this.route?.find((p) => Math.hypot(p[0] - px, p[1] - pz) > 16);
+      const aim = ahead ?? navTarget;
       this.compassArrow.position.set(px, 0.2, pz);
-      const yaw = Math.atan2(-(navTarget[0] - px), -(navTarget[1] - pz));
+      const yaw = Math.atan2(-(aim[0] - px), -(aim[1] - pz));
       this.compassArrow.rotation.y = yaw;
     } else {
       this.compassArrow.visible = false;
@@ -2850,6 +3140,10 @@ export class ChinookGameEngine {
   }
 
   private getPrimaryTargetCoords(): [number, number] | null {
+    if (this.cityJob) {
+      const stop = this.cityJob.plan.stops[this.cityJob.index];
+      return [stop.x, stop.z];
+    }
     if (this.activeJob?.targetPos) return this.activeJob.targetPos;
     if (this.barricades.length > 0) {
       let best = this.barricades[0];
@@ -2903,6 +3197,7 @@ export class ChinookGameEngine {
       pz - this.builtMap.garagePos[1],
     );
     const nearGarage = garageDist < 12;
+    const vendor = this.nearVendor();
     const nearVehicle = this.isOnFoot && Math.hypot(this.footX - this.physics.x, this.footZ - this.physics.z) <= 8.8;
     const nearStealableCar =
       this.isOnFoot &&
@@ -2915,7 +3210,20 @@ export class ChinookGameEngine {
     let activeMission: ActiveMissionSnapshot | null = null;
     const navTarget = this.getPrimaryTargetCoords();
 
-    if (this.activeJob) {
+    if (this.cityJob) {
+      const { plan, index, time, load, done } = this.cityJob;
+      activeMission = {
+        kind: 'job',
+        id: plan.id,
+        title: done ? `${plan.title} · ${done} done` : plan.title,
+        objective: plan.stops[index].label + (this.carryingLoad() ? ` · ${plan.fragile} ${Math.round(load)}%` : ''),
+        progress: index,
+        target: plan.stops.length,
+        timeRemaining: Math.max(0, Math.ceil(time)),
+        targetX: plan.stops[index].x,
+        targetZ: plan.stops[index].z,
+      };
+    } else if (this.activeJob) {
       const kind = this.activeJob.spec.kind;
       const objective =
         kind === 'delivery'
@@ -2957,6 +3265,10 @@ export class ChinookGameEngine {
       if (lm.label !== 'Alpine Garage') {
         entities.push({ x: lm.x, z: lm.z, kind: 'landmark', label: lm.label });
       }
+    }
+    if (this.cityJob) {
+      const stop = this.cityJob.plan.stops[this.cityJob.index];
+      entities.push({ x: stop.x, z: stop.z, kind: 'objective', label: stop.label });
     }
     if (this.activeJob?.targetPos) {
       entities.push({ x: this.activeJob.targetPos[0], z: this.activeJob.targetPos[1], kind: 'objective' });
@@ -3003,6 +3315,10 @@ export class ChinookGameEngine {
       wantedLevel: this.wantedLevel,
       cameraMode: this.cameraMode,
       nearGarage,
+      nearVendor: vendor ? { id: vendor.id, name: vendor.name, icon: vendor.icon } : null,
+      street: this.builtMap.city?.streetAt(px, pz) ?? '',
+      quadrant: this.builtMap.city?.quadrant(px, pz) ?? '',
+      route: this.route,
       playerX: px,
       playerZ: pz,
       playerHeading: this.getActivePlayerHeading(),
@@ -3078,7 +3394,9 @@ export class ChinookGameEngine {
       } else if (e.code === 'KeyG') {
         this.callbacks.onRequestModal('garage');
       } else if (e.code === 'KeyE' && !this.paused) {
-        if (this.isNearGarage() && !this.isOnFoot) {
+        if (this.nearVendor()) {
+          this.callbacks.onRequestModal('vendor');
+        } else if (this.isNearGarage() && !this.isOnFoot) {
           this.callbacks.onRequestModal('garage');
         } else {
           this.toggleExitEnterVehicle();

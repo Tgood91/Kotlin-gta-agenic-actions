@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CALGARY_MAPS, getMapInfo } from '../game/catalog';
+import { cityVendors } from '../game/cityJobs';
+import { drawCityMap, getDowntown, MAP_CREDIT } from '../game/downtown';
 import { STANDALONE_SHOPS } from '../game/calgaryCore';
 import { MapLandmark, RoadSegment2D } from '../game/maps';
 import { HudSnapshot, MapId } from '../game/types';
@@ -38,8 +40,8 @@ const SECTOR_GEO_ANCHORS: Record<MapId, SectorGeoAnchor> = {
   },
   downtown_calgary: {
     id: 'downtown_calgary',
-    label: 'Calgary 4-Quadrant',
-    regionTag: '403 / YYC · NW·NE·SW·SE',
+    label: 'Downtown Calgary',
+    regionTag: '403 / YYC · Real streets',
     coordsLabel: '51.0443° N, 114.0631° W',
     nx: 0.33,
     ny: 0.33,
@@ -138,9 +140,7 @@ function bearingLabel(dx: number, dz: number): string {
 
 function quadrantOf(mapId: MapId, x: number, z: number): string {
   if (mapId !== 'downtown_calgary') return mapId.replace('_', ' ').toUpperCase();
-  const ns = z < 0 ? 'N' : 'S';
-  const ew = x < 0 ? 'W' : 'E';
-  return `${ns}${ew}`;
+  return getDowntown().quadrant(x, z);
 }
 
 function gridCoord(x: number, z: number, radius: number): string {
@@ -158,35 +158,17 @@ function getIntelForPoint(mapId: MapId, x: number, z: number): {
   sightline: string;
 } {
   if (mapId === 'downtown_calgary') {
-    if (z < 0 && x < 0) {
-      return {
-        zone: 'NW · Huntington Hills & Nose Hill',
-        escape: '64 Ave NW → Crowchild Trail → Stoney NW',
-        shop: STANDALONE_SHOPS[0],
-        sightline: 'High-ground plateau overlooks Bow River & Downtown',
-      };
-    }
-    if (z < 0 && x >= 0) {
-      return {
-        zone: 'NE · YYC Airport & Sunridge',
-        escape: 'Deerfoot Hwy 2 southbound → 16 Ave (Hwy 1)',
-        shop: STANDALONE_SHOPS[2],
-        sightline: 'Wide runway sightlines — high pursuit exposure',
-      };
-    }
-    if (z >= 0 && x < 0) {
-      return {
-        zone: 'SW · Downtown, Beltline & 9 Ave SW',
-        escape: '9 Ave SW → 14 St SW or Peace Bridge north',
-        shop: STANDALONE_SHOPS[1],
-        sightline: 'Dense brick alleys break CPS cruiser lines fast',
-      };
-    }
+    const city = getDowntown();
+    const near = <T extends { x: number; z: number }>(list: T[]) => list.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
+    const place = near(city.places);
+    const street = city.streetAt(x, z);
+    const metres = (p: { x: number; z: number }) => `${Math.round(Math.hypot(p.x - x, p.z - z))} m`;
+    const vendor = near(cityVendors(city));
     return {
-      zone: 'SE · Stampede, Saddledome & Inglewood',
-      escape: 'Macleod Trail → Bow Bridge east → Deerfoot',
-      shop: STANDALONE_SHOPS[3],
-      sightline: 'Bridge chokepoints ideal for ambush or drift exits',
+      zone: `${city.quadrant(x, z)} · ${street || 'off the street'}`,
+      escape: x < -900 ? 'Bow Trail or 14 Street' : z < -400 ? 'Over a Bow River bridge' : x > 500 ? 'Macleod Trail south' : 'Through the back alleys',
+      shop: `${vendor.icon} ${vendor.name}, ${metres(vendor)}`,
+      sightline: `Near ${place.name} (${place.kind.replace(/_/g, ' ')}), ${metres(place)}`,
     };
   }
   return {
@@ -229,8 +211,13 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
     grid: true,
   });
 
+  const isCity = hud.mapId === 'downtown_calgary';
+  // Middle of the drawn area: the real downtown is not centred on its origin, the Calgary Tower.
+  const midX = isCity ? (getDowntown().bounds.minX + getDowntown().bounds.maxX) / 2 : 0;
+  const midZ = isCity ? (getDowntown().bounds.minZ + getDowntown().bounds.maxZ) / 2 : 0;
+
   // Independent pan & zoom for Tactical GPS Map and World Atlas
-  const [radarZoom, setRadarZoom] = useState(1);
+  const [radarZoom, setRadarZoom] = useState(hud.mapId === 'downtown_calgary' ? 1.6 : 1);
   const [radarPan, setRadarPan] = useState({ x: 0, y: 0 });
   const [hoverWorld, setHoverWorld] = useState<{ x: number; z: number } | null>(null);
   const [waypoint, setWaypoint] = useState<WaypointPin | null>(() => loadWaypoint(hud.mapId));
@@ -253,7 +240,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
   useEffect(() => {
     setFocusedSector(hud.mapId);
     setWaypoint(loadWaypoint(hud.mapId));
-    setRadarZoom(1);
+    setRadarZoom(isCity ? 1.6 : 1);
     setRadarPan({ x: 0, y: 0 });
   }, [hud.mapId]);
 
@@ -296,7 +283,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
   );
 
   const playerQuad = quadrantOf(hud.mapId, hud.playerX, hud.playerZ);
-  const playerGrid = gridCoord(hud.playerX, hud.playerZ, hud.worldRadius);
+  const playerGrid = gridCoord(hud.playerX - midX, hud.playerZ - midZ, hud.worldRadius);
   const intelPoint = activeGpsTarget ?? hoverWorld ?? { x: hud.playerX, z: hud.playerZ };
   const districtIntel = useMemo(
     () => getIntelForPoint(hud.mapId, intelPoint.x, intelPoint.z),
@@ -367,7 +354,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
     const scale = (Math.min(w, h) * 0.44) / Math.max(100, hud.worldRadius);
     const sx = (cx - w / 2 - radarPan.x) / radarZoom;
     const sy = (cy - h / 2 - radarPan.y) / radarZoom;
-    return { x: sx / scale, z: sy / scale };
+    return { x: sx / scale + midX, z: sy / scale + midZ };
   };
 
   // Draw GTA-Style Interactive Tactical GPS Map
@@ -381,8 +368,8 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
     const w = canvas.width;
     const h = canvas.height;
     const scale = (Math.min(w, h) * 0.44) / Math.max(100, hud.worldRadius);
-    const toX = (wx: number) => wx * scale;
-    const toY = (wz: number) => wz * scale;
+    const toX = (wx: number) => (wx - midX) * scale;
+    const toY = (wz: number) => (wz - midZ) * scale;
 
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = '#0f161c';
@@ -392,31 +379,12 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
     ctx.translate(w / 2 + radarPan.x, h / 2 + radarPan.y);
     ctx.scale(radarZoom, radarZoom);
 
-    // Quadrant tactical tint zones for Calgary 4-Quadrant (NW/NE/SW/SE)
-    if (layers.heat && hud.mapId === 'downtown_calgary') {
-      const r = hud.worldRadius * scale;
-      ctx.fillStyle = 'rgba(94, 200, 242, 0.05)';
-      ctx.fillRect(-r, -r, r, r); // NW
-      ctx.fillStyle = 'rgba(232, 155, 60, 0.05)';
-      ctx.fillRect(0, -r, r, r); // NE
-      ctx.fillStyle = 'rgba(168, 85, 247, 0.06)';
-      ctx.fillRect(-r, 0, r, r); // SW
-      ctx.fillStyle = 'rgba(102, 194, 139, 0.05)';
-      ctx.fillRect(0, 0, r, r); // SE
-    }
-
     // Topographic elevation contour rings
-    if (layers.topo) {
+    if (layers.topo && !isCity) {
       ctx.strokeStyle = 'rgba(180, 214, 190, 0.10)';
       ctx.lineWidth = 1 / radarZoom;
       const centers: Array<[number, number, number]> =
-        hud.mapId === 'downtown_calgary'
-          ? [
-              [-155, -170, 58],
-              [140, -185, 42],
-              [-120, 180, 48],
-            ]
-          : [[0, -hud.worldRadius * 0.45, hud.worldRadius * 0.34]];
+[[0, -hud.worldRadius * 0.45, hud.worldRadius * 0.34]];
       for (const [mx, mz, mr] of centers) {
         for (let ring = 1; ring <= 4; ring++) {
           ctx.beginPath();
@@ -459,8 +427,39 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
     ctx.strokeStyle = 'rgba(232, 155, 60, 0.35)';
     ctx.lineWidth = 1.6 / radarZoom;
     ctx.beginPath();
-    ctx.arc(0, 0, hud.worldRadius * scale, 0, Math.PI * 2);
+    if (isCity) {
+      const b = getDowntown().bounds;
+      ctx.rect(toX(b.minX), toY(b.minZ), (b.maxX - b.minX) * scale, (b.maxZ - b.minZ) * scale);
+    } else ctx.arc(0, 0, hud.worldRadius * scale, 0, Math.PI * 2);
     ctx.stroke();
+    if (isCity && layers.roads) {
+      ctx.save();
+      ctx.scale(scale, scale);
+      ctx.translate(-midX, -midZ);
+      drawCityMap(ctx, scale * radarZoom, radarZoom > 2.5);
+      ctx.restore();
+      if (radarZoom >= 6 && layers.landmarks) {
+        // Real places, thinned out so the names never pile up
+        const used: Array<[number, number]> = [];
+        ctx.font = `600 ${9.5 / radarZoom}px "Plus Jakarta Sans", sans-serif`;
+        ctx.textAlign = 'center';
+        for (const p of getDowntown().places) {
+          const sx = (toX(p.x) * radarZoom) + radarPan.x;
+          const sy = (toY(p.z) * radarZoom) + radarPan.y;
+          if (Math.abs(sx) > w / 2 || Math.abs(sy) > h / 2 || used.some((u) => Math.abs(u[0] - sx) < 92 && Math.abs(u[1] - sy) < 24)) continue;
+          used.push([sx, sy]);
+          ctx.lineWidth = 2.6 / radarZoom;
+          ctx.strokeStyle = '#0f161c';
+          ctx.fillStyle = '#ffe3b3';
+          const label = p.name.length > 20 ? `${p.name.slice(0, 19)}…` : p.name;
+          ctx.strokeText(label, toX(p.x), toY(p.z));
+          ctx.fillText(label, toX(p.x), toY(p.z));
+          ctx.fillStyle = '#9fc7db';
+          ctx.strokeText(p.kind.replace(/_/g, ' '), toX(p.x), toY(p.z) + 10 / radarZoom);
+          ctx.fillText(p.kind.replace(/_/g, ' '), toX(p.x), toY(p.z) + 10 / radarZoom);
+        }
+      }
+    }
 
     // River / Lake water features
     ctx.fillStyle = 'rgba(56, 134, 170, 0.55)';
@@ -470,26 +469,6 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
     }
     if (hud.mapId === 'chicago_312') {
       ctx.fillRect(toX(95), -rOuter, rOuter - toX(95), rOuter * 2);
-    }
-
-    // Quadrant axis & labels
-    if (hud.mapId === 'downtown_calgary') {
-      ctx.strokeStyle = 'rgba(232, 155, 60, 0.42)';
-      ctx.lineWidth = 1.2 / radarZoom;
-      ctx.setLineDash([5 / radarZoom, 4 / radarZoom]);
-      ctx.beginPath();
-      ctx.moveTo(0, -rOuter);
-      ctx.lineTo(0, rOuter);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.font = `700 ${Math.max(10, 12 / radarZoom)}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillStyle = 'rgba(245, 224, 178, 0.48)';
-      ctx.textAlign = 'center';
-      ctx.fillText('NW · HUNTINGTON', toX(-165), toY(-210));
-      ctx.fillText('NE · YYC AIRPORT', toX(165), toY(-210));
-      ctx.fillText('SW · BELTLINE / 9 AVE', toX(-165), toY(220));
-      ctx.fillText('SE · STAMPEDE', toX(165), toY(220));
     }
 
     // Roadways
@@ -536,8 +515,8 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
       const tx = toX(activeGpsTarget.x);
       const ty = toY(activeGpsTarget.z);
       // Clean 2-leg street-grid corner route (feels like GTA GPS corridor)
-      const midX = Math.abs(tx - px) > Math.abs(ty - py) ? tx : px;
-      const midY = Math.abs(tx - px) > Math.abs(ty - py) ? py : ty;
+      const cornerX = Math.abs(tx - px) > Math.abs(ty - py) ? tx : px;
+      const cornerY = Math.abs(tx - px) > Math.abs(ty - py) ? py : ty;
 
       ctx.strokeStyle = waypoint ? '#a855f7' : '#e89b3c';
       ctx.lineWidth = 3.4 / radarZoom;
@@ -545,9 +524,15 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
       ctx.lineCap = 'round';
       ctx.setLineDash([7 / radarZoom, 4 / radarZoom]);
       ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(midX, midY);
-      ctx.lineTo(tx, ty);
+      if (isCity) {
+        getDowntown()
+          .route(hud.playerX, hud.playerZ, activeGpsTarget.x, activeGpsTarget.z)
+          .forEach(([x, z], i) => (i ? ctx.lineTo(toX(x), toY(z)) : ctx.moveTo(toX(x), toY(z))));
+      } else {
+        ctx.moveTo(px, py);
+        ctx.lineTo(cornerX, cornerY);
+        ctx.lineTo(tx, ty);
+      }
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -573,6 +558,13 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
       for (const lm of landmarks) {
         const lx = toX(lm.x);
         const ly = toY(lm.z);
+        if (lm.icon) {
+          ctx.save();
+          ctx.font = `${15 / radarZoom}px sans-serif`;
+          ctx.fillText(lm.icon, lx, ly + 5 / radarZoom);
+          ctx.restore();
+          if (radarZoom < 2.4) continue;
+        }
         ctx.fillStyle = '#5ec8f2';
         ctx.strokeStyle = '#0f161c';
         ctx.lineWidth = 1.2 / radarZoom;
@@ -950,7 +942,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                   <div className="absolute right-2 bottom-2 flex flex-col gap-1">
                     <button
                       type="button"
-                      onClick={() => setRadarZoom((z) => Math.min(2.6, Number((z + 0.3).toFixed(2))))}
+                      onClick={() => setRadarZoom((z) => Math.min(isCity ? 14 : 2.6, Number((isCity ? z * 1.5 : z + 0.3).toFixed(2))))}
                       className="w-8 h-8 rounded bg-[#10171d] border border-white/20 text-white font-bold text-sm cursor-pointer"
                       aria-label="Zoom in"
                     >
@@ -958,7 +950,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setRadarZoom((z) => Math.max(0.85, Number((z - 0.3).toFixed(2))))}
+                      onClick={() => setRadarZoom((z) => Math.max(0.85, Number((isCity ? z / 1.5 : z - 0.3).toFixed(2))))}
                       className="w-8 h-8 rounded bg-[#10171d] border border-white/20 text-white font-bold text-sm cursor-pointer"
                       aria-label="Zoom out"
                     >
@@ -967,7 +959,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setRadarZoom(1);
+                        setRadarZoom(isCity ? 1.6 : 1);
                         setRadarPan({ x: 0, y: 0 });
                       }}
                       className="w-8 h-8 rounded bg-[#10171d] border border-white/20 text-[#e89b3c] font-bold text-xs cursor-pointer"
@@ -980,7 +972,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
 
                 {/* Live Hover / Cursor Sector Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num text-[#9ab0be] px-0.5">
-                  <span>Tap anywhere to pin GPS route · Drag to pan</span>
+                  <span>Tap anywhere to pin GPS route · Drag to pan{isCity && ` · ${MAP_CREDIT}`}</span>
                   <span>
                     {hoverWorld
                       ? `Cursor ${gridCoord(hoverWorld.x, hoverWorld.z, hud.worldRadius)} · ${quadrantOf(hud.mapId, hoverWorld.x, hoverWorld.z)}`

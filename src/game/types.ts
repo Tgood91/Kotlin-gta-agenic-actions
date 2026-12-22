@@ -63,7 +63,7 @@ export type UpgradeKey = 'engine' | 'tires' | 'nitro' | 'armor' | 'weapon';
 
 export type GameMode = 'title' | 'playing';
 
-export type ModalType = 'none' | 'garage' | 'map' | 'pause' | 'photo';
+export type ModalType = 'none' | 'garage' | 'map' | 'pause' | 'photo' | 'vendor';
 
 export type GarageTab = 'vehicles' | 'upgrades' | 'weapons' | 'jobs' | 'ops' | 'marketplace';
 
@@ -272,6 +272,11 @@ export interface HudSnapshot {
   wantedLevel: number; // 0..5 GTA stars
   cameraMode: CameraViewMode;
   nearGarage: boolean;
+  /** Real-street maps only */
+  nearVendor: { id: string; name: string; icon: string } | null;
+  street: string;
+  quadrant: string;
+  route: Array<[number, number]> | null;
   playerX: number;
   playerZ: number;
   playerHeading: number;

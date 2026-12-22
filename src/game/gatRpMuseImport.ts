@@ -537,7 +537,7 @@ export const GAT_RP_IMPORTED_JOBS: JobSpec[] = [
     title: 'Calgary Metro Cab Co. Shift',
     mapId: 'downtown_calgary',
     kind: 'courier',
-    description: 'Imported from calgary-gta/data.ts — ferry fares across Jasper Ave and Downtown Calgary checkpoints.',
+    description: 'Imported from calgary-gta/data.ts — ferry fares across Downtown Calgary checkpoints.',
     rewardCash: 920,
     rewardRep: 65,
     timeLimit: 72,

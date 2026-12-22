@@ -1,3 +1,4 @@
+import type { Downtown } from './downtown';
 import { BoxCollider } from './maps';
 import { UpgradeKey, VehicleSpec } from './types';
 
@@ -86,6 +87,7 @@ export class VehiclePhysicsController {
     colliders: BoxCollider[],
     riverBands: Array<{ z: number; halfWidth: number; bridgeXs: number[] }>,
     worldRadius: number,
+    city?: Downtown,
   ): VehiclePhysicsResult {
     const engineMult = 1 + (upgrades.engine - 1) * 0.08;
     const tireMult = 1 + (upgrades.tires - 1) * 0.15;
@@ -222,7 +224,22 @@ export class VehiclePhysicsController {
 
     // World mountain boundary clamp
     const distFromOrigin = Math.hypot(this.x, this.z);
-    if (distFromOrigin > worldRadius) {
+    if (city) {
+      const hit = city.resolve(this.x, this.z, prevX, prevZ, carRadius);
+      if (hit.hit) {
+        this.x = hit.x;
+        this.z = hit.z;
+        const vn = this.vx * hit.nx + this.vz * hit.nz;
+        if (vn < 0) {
+          impactSpeed = -vn;
+          // Glancing hits slide along the wall; square ones take most of the speed.
+          const keep = 1 - Math.min(0.4, -vn * 0.02);
+          this.vx = (this.vx - 1.3 * vn * hit.nx) * keep;
+          this.vz = (this.vz - 1.3 * vn * hit.nz) * keep;
+          collided = -vn > 5.5;
+        }
+      }
+    } else if (distFromOrigin > worldRadius) {
       const nx = this.x / distFromOrigin;
       const nz = this.z / distFromOrigin;
       this.x = nx * worldRadius;
