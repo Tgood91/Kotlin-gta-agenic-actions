@@ -431,60 +431,6 @@ export function createRadarStation(): THREE.Group {
 // CHICAGO 312, ATLANTA 1017 & ISLAND CORRIDOR COMPOSITE LANDMARKS
 // =========================================================================
 
-export function createWillisTower(): THREE.Group {
-  const g = new THREE.Group();
-  const obsidianMat = new THREE.MeshStandardMaterial({
-    color: 0x1b2026,
-    roughness: 0.25,
-    metalness: 0.72,
-  });
-  const bandMat = new THREE.MeshStandardMaterial({
-    color: 0xffd58a,
-    emissive: 0xe8a245,
-    emissiveIntensity: 0.6,
-    roughness: 0.3,
-  });
-  const antennaMat = new THREE.MeshStandardMaterial({
-    color: 0xe6edf2,
-    roughness: 0.35,
-    metalness: 0.65,
-  });
-
-  // Iconic bundled-tube 3x3 stepped skyscraper silhouette
-  const tubes: Array<[number, number, number]> = [
-    [-4.2, -4.2, 26],
-    [0, -4.2, 36],
-    [4.2, -4.2, 26],
-    [-4.2, 0, 36],
-    [0, 0, 52],
-    [4.2, 0, 44],
-    [-4.2, 4.2, 26],
-    [0, 4.2, 44],
-    [4.2, 4.2, 52],
-  ];
-  for (const [tx, tz, h] of tubes) {
-    const col = new THREE.Mesh(new THREE.BoxGeometry(4.0, h, 4.0), obsidianMat);
-    col.position.set(tx, h / 2, tz);
-    col.castShadow = true;
-    col.receiveShadow = true;
-    g.add(col);
-  }
-
-  // Skydeck illuminated bands
-  const skydeck = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.9, 12.8), bandMat);
-  skydeck.position.y = 24;
-  g.add(skydeck);
-
-  // Twin white broadcast spires
-  for (const sx of [-1.4, 2.8]) {
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.55, 16, 8), antennaMat);
-    spire.position.set(sx, 59, sx > 0 ? 2.4 : 0);
-    g.add(spire);
-  }
-
-  return g;
-}
-
 export function createCloudGateBean(): THREE.Group {
   const g = new THREE.Group();
   const plazaMat = new THREE.MeshStandardMaterial({ color: 0xced5db, roughness: 0.72 });

@@ -1,7 +1,7 @@
-// Builds a drivable city at true size: src/game/downtown.json (Calgary) or src/game/frayser.json (Memphis).
-// Usage: node downtown.mjs <city.osm.pbf> [calgary|frayser]
+// Builds a drivable city at true size: src/game/downtown.json (Calgary), src/game/chicago.json or src/game/frayser.json (Memphis).
+// Usage: node downtown.mjs <city.osm.pbf> [calgary|chicago|frayser]
 import { writeFileSync } from "node:fs";
-import { area, clipper, contains, isPark, isWater, load, pack, project, setOrigin, simplify } from "./osm.mjs";
+import { area, clipper, closeShore, contains, isPark, isWater, load, pack, project, setOrigin, simplify } from "./osm.mjs";
 import { CITIES } from "./cities.mjs";
 
 const [, , file, cityName = "calgary"] = process.argv;
@@ -44,20 +44,32 @@ const placeKind = (t) => {
 // Street furniture, in the order the game reads it.
 const PROPS = ["lamp", "signal", "bench", "bus_stop", "tree"];
 const propOf = (t) => (t.highway === "street_lamp" ? 0 : t.highway === "traffic_signals" ? 1 : t.amenity === "bench" ? 2 : t.highway === "bus_stop" ? 3 : t.natural === "tree" ? 4 : -1);
-const isTrack = (t) => ["light_rail", "rail"].includes(t.railway) && (!t.tunnel || t.tunnel === "no") && !t.service;
-const isBuilding = (t) => t.building && t.building !== "no" && !["roof", "carport", "bridge", "service", "construction", "container", "guardhouse", "toilets"].includes(t.building) && t.location !== "underground" && !(Number(t.layer) < 0);
+const isTrack = (t) => ["light_rail", "rail"].includes(t.railway) && (!t.tunnel || t.tunnel === "no") && !t.service && !(CITY.stacked && (t.covered || Number(t.layer) < 0));
+const isElevated = (t) => !!CITY.elevated?.(t) && !t.service;
+const isPier = (t) => !!CITY.lake && t.man_made === "pier";
+const isBuilding = (t) => t.building && !CITY.skip?.(t) && t.building !== "no" && !["roof", "carport", "bridge", "service", "construction", "container", "guardhouse", "toilets"].includes(t.building) && t.location !== "underground" && !(Number(t.layer) < 0);
 
 const isWood = (t) => !!CITY.fill && (t.natural === "wood" || t.landuse === "forest");
 
 const osm = await load(file, {
-  way: (t) => (t.highway ? roadClass(t) >= 0 : isWood(t) || isBuilding(t) || isPark(t) || isWater(t) || isTrack(t) || !!placeKind(t)),
-  relation: (t) => isWood(t) || isBuilding(t) || isPark(t) || isWater(t),
+  way: (t) => (t.highway ? roadClass(t) >= 0 : isWood(t) || isElevated(t) || isPier(t) || isBuilding(t) || isPark(t) || isWater(t) || isTrack(t) || !!placeKind(t)),
+  relation: (t) => isPier(t) || isWood(t) || isBuilding(t) || isPark(t) || isWater(t),
   node: (t) => !!placeKind(t) || propOf(t) >= 0,
 });
 
 // ---- Roads, split where they meet so the game gets a network it can route on ----
-const roadLines = [];
+let roadLines = [];
 for (const { id, t } of osm.ways.filter((w) => w.t.highway)) for (const p of clip.line(osm.line(id))) if (p.length > 1) roadLines.push({ t, c: roadClass(t), p });
+const walk = (line, step) => line.slice(1).flatMap((b, i) => { const a = line[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); });
+if (CITY.stacked) {
+  const lower = ({ t }) => Number(t.layer) < 0 || ["yes", "covered"].includes(t.tunnel) || t.covered === "yes" || /\bLower\b/.test(t.name ?? "");
+  const upper = roadLines.filter((r) => !lower(r)), grid = new Set();
+  for (const r of upper) if (r.c < 3) for (const [x, z] of walk(r.p, 3)) for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) grid.add(`${Math.round(x / 5) + dx},${Math.round(z / 5) + dz}`);
+  const hidden = (r) => { const w = walk(r.p, 3); return w.filter(([x, z]) => grid.has(`${Math.round(x / 5)},${Math.round(z / 5)}`)).length > w.length * 0.6; };
+  const kept = roadLines.filter((r) => lower(r) && r.c < 3 && !/\bLower\b|Service|Garage/.test(r.t.name ?? "") && r.t.name && !hidden(r));
+  console.log("lower streets kept:", [...new Set(kept.map((r) => r.t.name))].join(", "));
+  roadLines = [...upper, ...kept];
+}
 const key = ([x, z]) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
 const uses = new Map();
 for (const { p } of roadLines) p.forEach((q, i) => uses.set(key(q), (uses.get(key(q)) ?? 0) + (i === 0 || i === p.length - 1 ? 2 : 1)));
@@ -87,7 +99,15 @@ const areasOf = (want, tolerance, min) => {
   });
 };
 const water = areasOf(isWater, 0.6, 80), parks = areasOf((t) => isPark(t) && !isBuilding(t), 0.8, 120);
-const inWater = (q) => water.some((w) => w.rings.reduce((n, r) => n + contains(r, q), 0) % 2 === 1);
+if (CITY.lake) {
+  const { outer, inner } = osm.multi.find((m) => m.t.name === CITY.lake.name);
+  const shore = closeShore(osm.chains([...outer, ...inner]), clip, BOUNDS, [BOUNDS[2], (BOUNDS[1] + BOUNDS[3]) / 2]);
+  console.log("lake:", shore.rings.map((r) => Math.round(area(r))), "islands:", shore.holes.length);
+  water.push({ name: CITY.lake.name, rings: [...shore.rings, ...shore.holes].map((r) => simplify(r, 0.6)) });
+}
+// Piers you can drive on
+const decks = CITY.lake ? areasOf(isPier, 0.4, 600).flatMap((d) => d.rings) : [];
+const inWater = (q) => !decks.some((d) => contains(d, q)) && water.some((w) => w.rings.reduce((n, r) => n + contains(r, q), 0) % 2 === 1);
 
 // ---- Buildings ----
 const KINDS = CITY.kinds, HEIGHTS = CITY.heights;
@@ -104,8 +124,8 @@ for (const a of [...osm.ways.filter((w) => isBuilding(w.t) && !w.t.highway).map(
     if (ring.length < 3 || size < 25) continue;
     const tagged = Number.parseFloat(t.height) || (Number.parseFloat(t["building:levels"]) || 0) * 3.4;
     const low = LOW.includes(t.building) || (t.building === "yes" && !t.name && size < (HEIGHTS.smallIsHouse ?? 0));
-    const guess = /garage|shed/.test(t.building) ? 3 : low ? HEIGHTS.house : t.building === "apartments" ? HEIGHTS.apartments : size > 1500 ? HEIGHTS.big : HEIGHTS.other;
-    const h = Math.min(260, Math.max(3, tagged || guess));
+    const guess = /garage|shed/.test(t.building) ? 3 : low ? HEIGHTS.house : t.building === "apartments" ? HEIGHTS.apartments : decks.some((d) => contains(d, middle(ring))) ? HEIGHTS.pier : size > 1500 ? HEIGHTS.big : HEIGHTS.other;
+    const h = Math.min(HEIGHTS.max ?? 260, Math.max(3, tagged || guess));
     const court = inCourt(middle(ring), t);
     const kind = court ? KINDS.indexOf("court") : CITY.kindOf(t) >= 0 ? CITY.kindOf(t) : h > 34 || t.building === "office" ? 0 : low && h < 11 ? 2 : 1;
     buildings.push({ h, kind, ring, name: court ? CITY.court.name : t.name ?? "", t, box: ring.reduce((b, [x, z]) => [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)], [1e9, 1e9, -1e9, -1e9]) });
@@ -113,7 +133,6 @@ for (const a of [...osm.ways.filter((w) => isBuilding(w.t) && !w.t.highway).map(
 }
 
 // A building over a street is a walkway or an archway: lift it so cars pass underneath, or drop it if it is too low.
-const walk = (line, step) => line.slice(1).flatMap((b, i) => { const a = line[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); });
 const near = (b, q, r = 0) => q[0] > b.box[0] - r && q[0] < b.box[2] + r && q[1] > b.box[1] - r && q[1] < b.box[3] + r;
 for (const e of edges) for (const q of walk(e.line, 2)) for (const b of buildings) if (!b.open && near(b, q) && contains(b.ring, q)) b.open = e.name || CLASSES[e.c];
 const over = buildings.filter((b) => b.open);
@@ -134,6 +153,7 @@ const mark = (ring, value) => {
   }
 };
 for (const w of water) w.rings.forEach((r) => mark(r, (v) => v ^ 1));
+for (const d of decks) mark(d, () => 0);
 const stamp = (q, r, value, only) => { for (let dz = -r; dz <= r; dz += CELL) for (let dx = -r; dx <= r; dx += CELL) if (dx * dx + dz * dz <= r * r) { const i = at([q[0] + dx, q[1] + dz]); if (only === undefined || blocked[i] === only) blocked[i] = value; } };
 for (const e of edges) if (e.line.some(inWater) || e.bridge) for (const q of walk(e.line, 1)) stamp(q, e.w / 2 + CAR, 0, 1);
 for (const b of solid) { mark(b.ring, () => 2); for (const q of walk([...b.ring, b.ring[0]], 1)) stamp(q, CAR - 0.5, 2, 0); }
@@ -181,6 +201,8 @@ if (CITY.fill) {
     const w = walk(e.line, 2), k = kerb(w[w.length >> 1]);
     if (seen[at(k.p)]) places.push({ name: `Home on ${name}`, kind: "house", stop: k.p });
   }
+}
+if (CITY.fill || CITY.streetCorners) {
   const meets = nodes.map(() => new Set());
   for (const e of edges) if (e.clear && e.c < 3 && e.c > 0 && e.name) { meets[e.a].add(e.name); meets[e.b].add(e.name); }
   const picked = [];
@@ -258,6 +280,23 @@ for (const f of osm.features) {
 }
 const tracks = osm.ways.filter((w) => isTrack(w.t)).flatMap((w) => clip.line(osm.line(w.id))).filter((l) => l.length > 1).map((l) => simplify(l, 0.3));
 
+// ---- Elevated railway: tracks, the posts that carry them (kept off the road), and one long run for a train ----
+const raised = osm.ways.filter((w) => isElevated(w.t));
+const elevated = raised.flatMap((w) => clip.line(osm.line(w.id))).filter((l) => l.length > 1).map((l) => simplify(l, 0.2));
+const posts = [];
+for (const l of elevated) walk(l, 14).forEach((q, i, w) => {
+  const o = w[i + 1] ?? w[i - 1];
+  if (!o) return;
+  const d = Math.hypot(o[0] - q[0], o[1] - q[1]) || 1, n = [(q[1] - o[1]) / d, (o[0] - q[0]) / d];
+  for (const s of [1, -1]) for (let r = 2; r <= 13; r += 0.5) {
+    const p = [q[0] + n[0] * r * s, q[1] + n[1] * r * s];
+    if (!offRoad(p, 0.4) || blocked[at(p)] === 2) continue;
+    if (posts.every((k) => Math.hypot(k[0] - p[0], k[1] - p[1]) > 7)) posts.push([...p, ...q]);
+    break;
+  }
+});
+const train = raised.length ? osm.chains(raised.map((w) => w.id)).flatMap((c) => clip.line(c)).filter((l) => l.length > 1).sort((a, b) => length(b) - length(a))[0] : null;
+
 // ---- A traffic circuit through the core, following the streets ----
 const next = nodes.map(() => []);
 edges.forEach((e, i) => { if (!e.clear || e.c > 2) return; const l = length(e.line) / (e.c === 1 ? 1.4 : 1); if (e.oneway !== 2) next[e.a].push([e.b, i, 1, l]); if (e.oneway !== 1) next[e.b].push([e.a, i, 0, l]); });
@@ -296,6 +335,9 @@ const out = {
   places: places.map((p) => [p.name, p.kind, ...flat([p.stop])[0]]),
   vendors: vendors.map((v) => [v.kind, ...flat([v.p, v.stop]).flat(), Math.round(v.face * 1000) / 1000]),
   circuit: pack(circuit), spots: flat(spots),
+  ...(CITY.lake && { decks: decks.map(pack) }),
+  ...(train && { elevated: elevated.map(pack), posts: posts.flatMap((p) => p.map((v) => Math.round(v * 10))), train: pack(simplify(train, 0.2)) }),
+  ...(CITY.marks && { marks: CITY.marks.map(([name, ...p]) => [name, ...flat([LL(p)])[0]]) }),
 };
 writeFileSync(new URL(`../../src/game/${CITY.out}`, import.meta.url), JSON.stringify(out));
 const drive = edges.filter((e) => e.c < 3), km = (l) => +(l.reduce((s, e) => s + length(e.line), 0) / 1000).toFixed(1);
@@ -303,6 +345,7 @@ console.log({ bounds: out.bounds, start: start.map(Math.round), nodes: nodes.len
 console.log("streets cut off:", km(drive.filter((e) => !e.clear)), "km of", km(drive), "| alleys cut off:", km(cutOff.filter((e) => e.c === 3)));
 console.log(Object.entries(cutOff.filter((e) => e.c !== 3).reduce((m, e) => ((m[`${e.name || "?"} ${CLASSES[e.c]}`] = (m[`${e.name || "?"} ${CLASSES[e.c]}`] ?? 0) + Math.round(length(e.line))), m), {})).sort((a, b) => b[1] - a[1]).slice(0, 15).join(" | "));
 console.log("over streets:", over.map((b) => `${b.name || b.t.building} h${Math.round(b.h)} (${b.open})`).join("; "));
+if (train) console.log("elevated:", elevated.length, "posts:", posts.length, "train km:", length(train) / 1000, "piers:", decks.length);
 console.log("props:", Object.fromEntries(PROPS.map((k, i) => [k, props[i].length])), "tracks:", tracks.length);
 console.log("vendors:", vendors.map((v) => `${v.kind} ${v.p.map(Math.round)}`).join("; "));
 const count = {}; places.forEach((p) => (count[p.kind] = (count[p.kind] ?? 0) + 1)); console.log(count);

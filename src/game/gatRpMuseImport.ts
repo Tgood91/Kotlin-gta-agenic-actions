@@ -583,7 +583,7 @@ export const GAT_RP_IMPORTED_OPS: OpSpec[] = [
   {
     id: 'op_mount_contraband',
     title: 'Mt. Fuugee & Copper Hills Contraband Drop',
-    mapId: 'chicago_312',
+    mapId: 'island_312_1017',
     kind: 'jammers',
     difficulty: 'High Risk',
     description: 'Imported from calgary-gta/data.ts — clear rival signal relays around Mt. Fuugee & GeePee woods.',
