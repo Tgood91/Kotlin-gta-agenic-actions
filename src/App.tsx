@@ -357,7 +357,7 @@ export default function App() {
       />
 
       {/* Title Screen over Live 3D Bow Valley Foothills Orbit */}
-      {mode === 'title' && <TitleScreen save={save} touch={touchControlsEnabled} onStart={handleStart} />}
+      {mode === 'title' && <TitleScreen save={save} touch={touchControlsEnabled} onLogin={handleLinkMarket} onStart={handleStart} />}
 
       {/* Active Playing Phone-First HUD (automatically hidden inside Photo Mode) */}
       {mode === 'playing' && modal !== 'photo' && hud && mapGeo && (

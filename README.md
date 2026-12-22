@@ -155,6 +155,8 @@ npm run clean
 
 `VITE_MARKET_URL` (optional, build time) points the game at another marketplace server. It is a public address, not a secret.
 
+`VITE_CDP_PROJECT_ID` (optional, build time) turns on email login through Coinbase Embedded Wallets. It is a public id from [portal.cdp.coinbase.com](https://portal.cdp.coinbase.com), and that project must list the game's address as an allowed origin. Without it, players log in with a wallet only.
+
 See `.env.example`. **No API keys are required** to play the game, run the map/atlas, trade in the Lua marketplace, verify invariants, use Photo Mode, or test on Android touchscreens. Never commit private keys, API keys, or `.env` secrets.
 
 ---
@@ -306,15 +308,16 @@ Per project rules, neither side was silently edited to hide spec differences. Bo
 
 ## Your Marketplace Items
 
-Open the Garage, then **Lua Marketplace → Your marketplace items → Connect wallet**. You sign one free message, and whatever that wallet bought on the [testnet marketplace](https://calgary-gta-marketplace.onrender.com/testnet) becomes usable: 30 cars to drive and nine firearms to equip, including two rifles sold nowhere else.
+Choose **Log in** on the title screen, or in the Garage under **Lua Marketplace → Your marketplace items**. Use your own wallet and sign one free message, or enter your email and the six-digit code it receives; Coinbase then makes a wallet for that email. Whatever the wallet bought on the [testnet marketplace](https://calgary-gta-marketplace.onrender.com/testnet) becomes usable: 30 cars to drive and nine firearms to equip, including two rifles sold nowhere else.
 
 - The game asks for a signature only. It never sends a transaction or asks for a key.
 - Bought items sit apart from things earned in the game. They cannot be sold or traded for in-game Silver, and resetting progress keeps them.
-- The game remembers what it saw at the last check. **Check for new items** asks again; **Disconnect** removes them from the game, not from the wallet.
+- The game remembers what it saw at the last check. **Check for new items** asks again; **Log out** removes them from the game, not from the wallet.
+- The testnet shop page works with a player's own wallet only. An email wallet cannot buy there yet.
 - This is a single-player game that saves in the browser, so the list is a convenience, not proof of ownership. The contract on Base Sepolia is the record.
 - The marketplace server must name the game's address in its `GAME_ORIGIN` setting. Free hosting sleeps, so the first check can take a minute.
 
-Code: `src/game/marketLink.ts` (sign-in), `src/game/marketItems.ts` (what each item does), `src/components/MarketItemsPanel.tsx`.
+Code: `src/game/marketLink.ts` (sign-in), `src/game/emailLogin.ts` (email login, loaded only when used), `src/components/LoginModal.tsx`, `src/game/marketItems.ts` (what each item does), `src/components/MarketItemsPanel.tsx`.
 
 ---
 

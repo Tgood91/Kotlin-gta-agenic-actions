@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { marketCarId, marketCarSpec, marketItemName, MARKET_WEAPONS } from '../game/marketItems';
-import { fetchWalletItems, hasWallet, MARKET_URL } from '../game/marketLink';
+import { logOut, MARKET_URL, refreshItems } from '../game/marketLink';
 import { getOnFootWeaponSpec } from '../game/onFootWeapons';
+import { LoginModal } from './LoginModal';
 import { OnFootWeaponId, SaveData, VehicleId } from '../game/types';
 
 interface Props {
@@ -17,21 +18,30 @@ const quiet = 'px-3.5 py-2 rounded-lg bg-white/8 hover:bg-white/14 disabled:opac
 export function MarketItemsPanel({ save, onLink, onDrive, onEquip }: Props) {
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const wallet = save.marketWallet;
   const items = Object.entries(save.marketItems);
 
-  const connect = async () => {
+  const run = async (work: () => Promise<void>) => {
     setBusy(true);
     try {
-      const found = await fetchWalletItems((text) => setNote({ text }));
-      onLink(found.wallet, found.items);
-      const n = Object.keys(found.items).length;
-      setNote({ text: n ? `Found ${n} ${n === 1 ? 'item' : 'items'}.` : 'This wallet has not bought anything yet.' });
+      await work();
     } catch (e) {
       setNote({ text: (e as Error).message, bad: true });
     }
     setBusy(false);
   };
+  const refresh = () => run(async () => {
+    const found = await refreshItems((text) => setNote({ text }));
+    onLink(found.wallet, found.items);
+    const n = Object.keys(found.items).length;
+    setNote({ text: n ? `Found ${n} ${n === 1 ? 'item' : 'items'}.` : 'Nothing bought on this account yet.' });
+  });
+  const leave = () => run(async () => {
+    await logOut();
+    onLink(null, {});
+    setNote(null);
+  });
 
   return (
     <section aria-label="Your marketplace items" className="mb-4 p-4 rounded-xl border border-[#4fa3d1]/40 bg-[#16222b]">
@@ -39,16 +49,15 @@ export function MarketItemsPanel({ save, onLink, onDrive, onEquip }: Props) {
         <div className="min-w-0">
           <h3 className="font-display text-base font-bold text-[#f6f3ed]">Your marketplace items</h3>
           <p className="text-xs text-[#b5c2cb] mt-1">
-            {wallet ? <>Wallet <span className="font-mono-num">{wallet.slice(0, 6)}…{wallet.slice(-4)}</span> · Base Sepolia testnet</> : 'Bought something with test USDC? Connect the same wallet to use it here.'}
+            {wallet ? <>Wallet <span className="font-mono-num">{wallet.slice(0, 6)}…{wallet.slice(-4)}</span> · Base Sepolia testnet</> : 'Bought something with test USDC? Log in with the same wallet to use it here.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy} onClick={connect} className={wallet ? quiet : primary}>{wallet ? 'Check for new items' : 'Connect wallet'}</button>
+          <button type="button" disabled={busy} onClick={() => (wallet ? refresh() : setLoginOpen(true))} className={wallet ? quiet : primary}>{wallet ? 'Check for new items' : 'Log in'}</button>
           <a href={`${MARKET_URL}/testnet`} target="_blank" rel="noreferrer" className={quiet}>Shop</a>
-          {wallet && <button type="button" disabled={busy} onClick={() => { onLink(null, {}); setNote(null); }} className={quiet}>Disconnect</button>}
+          {wallet && <button type="button" disabled={busy} onClick={leave} className={quiet}>Log out</button>}
         </div>
       </div>
-      {!wallet && !hasWallet() && !note && <p className="mt-2 text-xs text-[#f0b254]">No wallet found in this browser. On a phone, open the game in your wallet app's own browser.</p>}
       <p role="status" className={note ? `mt-2 text-xs ${note.bad ? 'text-[#ff9b8a]' : 'text-[#9fd3ea]'}` : 'hidden'}>{note?.text}</p>
       {wallet && !items.length && !note && <p className="mt-2 text-xs text-[#b5c2cb]">No items yet.</p>}
       {items.length > 0 && (
@@ -73,6 +82,7 @@ export function MarketItemsPanel({ save, onLink, onDrive, onEquip }: Props) {
           })}
         </ul>
       )}
+      {loginOpen && <LoginModal onLogin={onLink} onClose={() => setLoginOpen(false)} />}
     </section>
   );
 }

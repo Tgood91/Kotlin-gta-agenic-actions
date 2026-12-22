@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
 import { SaveData } from '../game/types';
 import { ControlsGuide } from './ControlsGuide';
+import { LoginModal } from './LoginModal';
 
 interface TitleScreenProps {
   save: SaveData;
   touch: boolean;
+  onLogin: (wallet: string, items: Record<string, number>) => void;
   onStart: () => void;
 }
 
-export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onStart }) => {
+export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onLogin, onStart }) => {
   const [guideOpen, setGuideOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const hasProgress = save.jobsCompleted > 0 || save.opsCompleted > 0 || save.bestDriftCombo > 0;
 
   return (
@@ -54,6 +57,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onStart }
             >
               {hasProgress ? 'Continue Free-Roam' : 'Tap to Start'}
             </button>
+            {!save.marketWallet && (
+              <button
+                type="button"
+                onClick={() => setLoginOpen(true)}
+                className="px-4 py-2.5 sm:py-3 rounded-lg bg-white/12 hover:bg-white/20 text-[#f6f3ed] font-semibold text-sm cursor-pointer whitespace-nowrap"
+              >
+                Log in
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setGuideOpen(true)}
@@ -79,6 +91,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onStart }
         </div>
       </div>
 
+      {loginOpen && <LoginModal onLogin={onLogin} onClose={() => setLoginOpen(false)} />}
       {guideOpen && <ControlsGuide touch={touch} onClose={() => setGuideOpen(false)} />}
 
       {/* Slim Bottom Control-Hint Strip */}
