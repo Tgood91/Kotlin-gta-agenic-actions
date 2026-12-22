@@ -162,6 +162,16 @@ export const ON_FOOT_WEAPONS: OnFootWeaponSpec[] = [
     color: '#ff6b35',
     notes: 'Heavy rocket launcher (10,017 Silver) — ignores all armour with concussive blast.',
   },
+  {
+    id: 'carbine223', name: '.223 Carbine', category: 'Carbine', magSize: 21, damage: 12, vsTeflon: 10, ignoresArmour: false,
+    fireMode: 'Semi / Burst', fireInterval: 0.18, reloadTime: 1.4, projectileSpeed: 132, range: 66, pellets: 1, splashRadius: 0,
+    price: 3333, stars: 4, marketOnly: true, color: '#7ed4f7', notes: 'Light .223 carbine, sold on the marketplace.',
+  },
+  {
+    id: 'mini14_wood', name: 'Mini-14 Tactical (Wood Stock)', category: 'Carbine', magSize: 18, damage: 14, vsTeflon: 10, ignoresArmour: false,
+    fireMode: 'Semi / Burst', fireInterval: 0.2, reloadTime: 1.45, projectileSpeed: 132, range: 70, pellets: 1, splashRadius: 0,
+    price: 71017, marketOnly: true, color: '#d9a15f', notes: 'Walnut-stocked Mini-14, sold on the marketplace.',
+  },
 ];
 
 export const TEFLON_ARMOUR_SPEC = {

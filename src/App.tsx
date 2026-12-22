@@ -251,6 +251,10 @@ export default function App() {
     engineRef.current?.triggerVirtualDodge();
   }, []);
 
+  const handleLinkMarket = useCallback((wallet: string | null, items: Record<string, number>) => {
+    engineRef.current?.linkMarket(wallet, items);
+  }, []);
+
   const handleRepairVehicle = useCallback(() => {
     engineRef.current?.repairVehicle();
   }, []);
@@ -432,6 +436,7 @@ export default function App() {
           onSelectOrBuyOnFootWeapon={handleSelectOrBuyOnFootWeapon}
           onBuyTeflonArmour={handleBuyTeflonArmour}
           onRepairVehicle={handleRepairVehicle}
+          onLinkMarket={handleLinkMarket}
           onStartJob={handleStartJob}
           onStartOp={handleStartOp}
           onBuyLuaItem={handleBuyLuaItem}

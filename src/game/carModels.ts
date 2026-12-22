@@ -85,7 +85,7 @@ const garage = new Map<VehicleId, CarParts>();
 export function garageCar(id: VehicleId): CarParts {
   let parts = garage.get(id);
   if (!parts) {
-    const shape = GARAGE_SHAPES[id];
+    const shape: Garage = id.startsWith('market:') ? MARKET_CARS[id.slice(7)].shape : GARAGE_SHAPES[id];
     const k = new Kit();
     carBody(k, shape, 'near');
     addExtras(k, shape, shape.extras ?? []);
