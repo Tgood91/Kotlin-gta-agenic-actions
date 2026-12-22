@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calgary street map</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #171d24; color: #f2efe9; font: 15px/1.4 system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  .bar { position: fixed; left: 10px; right: 10px; top: calc(10px + env(safe-area-inset-top)); max-width: 420px; }
+  input[type=search] { width: 100%; height: 46px; padding: 0 14px; border: 1px solid #45525f; border-radius: 10px; background: #11171cf2; color: inherit; font: inherit; }
+  #hits { margin-top: 4px; max-height: 45vh; overflow: auto; border-radius: 10px; background: #11171cf7; }
+  #hits button { display: block; width: 100%; min-height: 44px; padding: 8px 14px; border: 0; border-bottom: 1px solid #2a343d; background: none; color: inherit; font: inherit; text-align: left; }
+  #layers { position: fixed; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); padding: 0 10px; display: flex; gap: 6px; overflow-x: auto; }
+  #layers button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid #45525f; border-radius: 22px; background: #11171cf2; color: #9ba8b3; font: inherit; }
+  #layers button[aria-pressed=true] { color: #f2efe9; }
+  #layers i { display: inline-block; width: 11px; height: 11px; margin-right: 7px; border-radius: 3px; opacity: .3; }
+  #layers [aria-pressed=true] i { opacity: 1; }
+  #credit { position: fixed; right: 0; bottom: 0; padding: 2px 8px; background: #11171ccc; font-size: 11px; }
+  #credit a { color: #b8c4ce; }
+  :focus-visible { outline: 3px solid #ffb020; outline-offset: 1px; }
+</style>
+</head>
+<body>
+<canvas id="map" tabindex="0" aria-label="Map of Calgary. Drag to move, pinch or scroll to zoom."></canvas>
+<div class="bar">
+  <input id="find" type="search" placeholder="Loading Calgary…" aria-label="Find a street or park" autocomplete="off" disabled>
+  <div id="hits"></div>
+</div>
+<div id="layers"></div>
+<div id="credit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
+<script>/*DATA*/</script>
+<script>
+const $ = (id) => document.getElementById(id), canvas = $('map'), ctx = canvas.getContext('2d');
+const TILE = 1500;
+// key, label, colour, road classes, smallest zoom (pixels per metre) where it shows, width in metres, smallest width in pixels
+const LAYERS = [
+  { key: 'quads', label: 'Quadrants', color: '#d8434a', on: true },
+  { key: 'parks', label: 'Parks', color: '#3f7f4c', on: true },
+  { key: 'alley', label: 'Alleys', color: '#a58a63', on: true, from: 0.09, width: 5, min: 0.7 },
+  { key: 'crescent', label: 'Crescents', color: '#f283c0', on: true, from: 0.035, width: 9, min: 0.8 },
+  { key: 'local', label: 'Streets', color: '#c3ccd4', on: true, from: 0.035, width: 9, min: 0.6 },
+  { key: 'main', label: 'Main roads', color: '#f4d58a', on: true, from: 0, width: 14, min: 0.9 },
+  { key: 'highway', label: 'Highways', color: '#f0803c', on: true, from: 0, width: 20, min: 1.8 },
+];
+const layer = Object.fromEntries(LAYERS.map((l) => [l.key, l]));
+const QUAD_COLORS = ['#4aa3e0', '#58c26a', '#b08be0', '#ffa24d'];
+let M, tiles = new Map(), index = [], view = { x: 0, z: 0, k: 0.01 }, W = 0, H = 0, focus = null, queued = false;
+
+const unpack = (a) => { const p = new Float32Array(a.length); let x = 0, z = 0; for (let i = 0; i < a.length; i += 2) { p[i] = (x += a[i]) / 10; p[i + 1] = (z += a[i + 1]) / 10; } return p; };
+const trace = (path, p, close) => { path.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) path.lineTo(p[i], p[i + 1]); if (close) path.closePath(); };
+const boxOf = (lists) => { const b = [1e9, 1e9, -1e9, -1e9]; for (const p of lists) for (let i = 0; i < p.length; i += 2) { b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 1]); } return b; };
+const keyOf = (road) => road[0] === 5 ? 'alley' : road[0] < 2 ? 'highway' : road[0] < 4 ? 'main' : M.types[road[2]] === 'Crescent' ? 'crescent' : 'local';
+
+function prepare(data) {
+  M = data;
+  const found = new Map();
+  const remember = (name, kind, pts) => {
+    if (!name) return;
+    const hit = found.get(name + kind) ?? { name, kind, lines: [], low: name.toLowerCase() };
+    hit.lines.push(...pts); found.set(name + kind, hit);
+  };
+  for (const road of M.roads) {
+    const p = unpack(road[6]), key = keyOf(road), b = boxOf([p]), name = M.names[road[1]];
+    const id = Math.floor(p[0] / TILE) + ',' + Math.floor(p[1] / TILE);
+    let t = tiles.get(id);
+    if (!t) tiles.set(id, t = { box: [...b], paths: {}, roads: [] });
+    t.box = [Math.min(t.box[0], b[0]), Math.min(t.box[1], b[1]), Math.max(t.box[2], b[2]), Math.max(t.box[3], b[3])];
+    trace(t.paths[key] ??= new Path2D(), p);
+    if (name && key !== 'alley') t.roads.push({ name, key, p });
+    remember(name, 'road', [p]);
+  }
+  for (const kind of ['parks', 'water']) M[kind] = M[kind].map(([n, , m2, rings]) => {
+    const lists = rings.map(unpack), path = new Path2D();
+    lists.forEach((p) => trace(path, p, true));
+    const box = boxOf(lists);
+    if (kind === 'parks') remember(M.names[n], 'park', lists);
+    return { path, box, m2, name: M.names[n] };
+  });
+  M.divider = M.divider.map(unpack);
+  index = [...found.values()];
+}
+
+function draw() {
+  queued = false;
+  const d = devicePixelRatio || 1, { x, z, k } = view;
+  const left = x - W / 2 / k, top = z - H / 2 / k, right = left + W / k, bottom = top + H / k;
+  const seen = (b) => b[0] < right && b[2] > left && b[1] < bottom && b[3] > top;
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  ctx.fillStyle = '#171d24'; ctx.fillRect(0, 0, W, H);
+  ctx.setTransform(d * k, 0, 0, d * k, d * -left * k, d * -top * k);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const [bx, bz, bX, bZ] = M.bounds;
+  ctx.fillStyle = '#212931'; ctx.fillRect(bx, bz, bX - bx, bZ - bz);
+  const big = 6 / (k * k);
+  if (layer.parks.on) { ctx.fillStyle = '#2f5b3a'; for (const a of M.parks) if (a.m2 > big && seen(a.box)) ctx.fill(a.path, 'evenodd'); }
+  ctx.fillStyle = '#2b6c94'; for (const a of M.water) if (a.m2 > big && seen(a.box)) ctx.fill(a.path, 'evenodd');
+  const shown = [...tiles.values()].filter((t) => seen(t.box));
+  for (const l of LAYERS) {
+    if (!l.width || !l.on || k < l.from) continue;
+    ctx.strokeStyle = l.color; ctx.lineWidth = Math.max(l.width * 0.8, l.min / k);
+    for (const t of shown) if (t.paths[l.key]) ctx.stroke(t.paths[l.key]);
+  }
+  if (layer.quads.on) { ctx.strokeStyle = layer.quads.color; ctx.lineWidth = 2.5 / k; for (const p of M.divider) { const line = new Path2D(); trace(line, p); ctx.stroke(line); } }
+  if (focus) { ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(6, 4 / k); const line = new Path2D(); focus.lines.forEach((p) => trace(line, p, focus.kind === 'park')); ctx.stroke(line); }
+
+  // Labels, in screen space. A coarse grid stops them overlapping.
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const used = new Set();
+  const free = (sx, sy, w) => {
+    const cells = [];
+    for (let gx = Math.floor((sx - w / 2) / 24); gx <= (sx + w / 2) / 24; gx++) for (let gy = Math.floor((sy - w * 0.3) / 24); gy <= (sy + w * 0.3) / 24; gy++) cells.push(gx + ':' + gy);
+    if (cells.some((c) => used.has(c))) return false;
+    cells.forEach((c) => used.add(c)); return true;
+  };
+  const text = (s, sx, sy, angle, color) => { ctx.save(); ctx.translate(sx, sy); ctx.rotate(angle); ctx.lineWidth = 3.5; ctx.strokeStyle = '#11171c'; ctx.strokeText(s, 0, 0); ctx.fillStyle = color; ctx.fillText(s, 0, 0); ctx.restore(); };
+  if (layer.quads.on && k < 0.05) {
+    ctx.font = '700 26px system-ui';
+    [[-9000, -9000], [7000, -9000], [-9000, 11000], [7000, 11000]].forEach(([qx, qz], i) => { const sx = (qx - left) * k, sy = (qz - top) * k; free(sx, sy, 60); text(M.quads[i], sx, sy, 0, QUAD_COLORS[i]); });
+  }
+  if (layer.parks.on) {
+    ctx.font = '600 12px system-ui';
+    for (const a of M.parks) {
+      if (!a.name || a.m2 * k * k < 2500) { if (a.m2 * k * k < 2500) break; continue; }
+      const sx = ((a.box[0] + a.box[2]) / 2 - left) * k, sy = ((a.box[1] + a.box[3]) / 2 - top) * k;
+      if (sx > 0 && sx < W && sy > 0 && sy < H && free(sx, sy, ctx.measureText(a.name).width)) text(a.name, sx, sy, 0, '#a9dcae');
+    }
+  }
+  if (k > 0.03) {
+    ctx.font = '600 12px system-ui';
+    const drawn = new Map();
+    for (const key of k > 0.25 ? ['highway', 'main', 'crescent', 'local'] : k > 0.07 ? ['highway', 'main'] : ['highway']) {
+      if (!layer[key].on) continue;
+      for (const t of shown) for (const r of t.roads) {
+        if (r.key !== key || (drawn.get(r.name) ?? 0) > 2) continue;
+        let best = 0, at = 0;
+        for (let i = 2; i < r.p.length; i += 2) { const len = Math.hypot(r.p[i] - r.p[i - 2], r.p[i + 1] - r.p[i - 1]); if (len > best) { best = len; at = i; } }
+        const w = ctx.measureText(r.name).width;
+        if (best * k < w * (key === 'highway' || key === 'main' ? 0.5 : 0.7)) continue;
+        const sx = ((r.p[at] + r.p[at - 2]) / 2 - left) * k, sy = ((r.p[at + 1] + r.p[at - 1]) / 2 - top) * k;
+        if (sx < 0 || sx > W || sy < 0 || sy > H || !free(sx, sy, w)) continue;
+        let angle = Math.atan2(r.p[at + 1] - r.p[at - 1], r.p[at] - r.p[at - 2]);
+        if (Math.abs(angle) > Math.PI / 2) angle += Math.PI;
+        text(r.name, sx, sy, angle, '#fff'); drawn.set(r.name, (drawn.get(r.name) ?? 0) + 1);
+      }
+    }
+  }
+}
+const redraw = () => { if (M && !queued) { queued = true; requestAnimationFrame(draw); } };
+const clampView = () => { view.k = Math.min(4, Math.max(0.006, view.k)); view.x = Math.min(M.bounds[2], Math.max(M.bounds[0], view.x)); view.z = Math.min(M.bounds[3], Math.max(M.bounds[1], view.z)); };
+function zoomAt(sx, sy, f) {
+  const wx = view.x + (sx - W / 2) / view.k, wz = view.z + (sy - H / 2) / view.k;
+  view.k = Math.min(4, Math.max(0.006, view.k * f));
+  view.x = wx - (sx - W / 2) / view.k; view.z = wz - (sy - H / 2) / view.k;
+  clampView(); redraw();
+}
+function fit(b, room = 0.8, most = 1.2) { view = { x: (b[0] + b[2]) / 2, z: (b[1] + b[3]) / 2, k: Math.min(most, room * W / Math.max(50, b[2] - b[0]), room * H / Math.max(50, b[3] - b[1])) }; clampView(); redraw(); }
+function resize() { const d = devicePixelRatio || 1; W = innerWidth; H = innerHeight; canvas.width = W * d; canvas.height = H * d; redraw(); }
+
+const fingers = new Map();
+canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); $('find').blur(); $('hits').replaceChildren(); };
+canvas.onpointermove = (e) => {
+  const was = fingers.get(e.pointerId);
+  if (!was || !M) return;
+  const now = [e.clientX, e.clientY], other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
+  fingers.set(e.pointerId, now);
+  const share = other ? 2 : 1;
+  view.x -= (now[0] - was[0]) / share / view.k; view.z -= (now[1] - was[1]) / share / view.k;
+  if (other) zoomAt((now[0] + other[0]) / 2, (now[1] + other[1]) / 2, Math.hypot(now[0] - other[0], now[1] - other[1]) / Math.max(1, Math.hypot(was[0] - other[0], was[1] - other[1])));
+  clampView(); redraw();
+};
+canvas.onpointerup = canvas.onpointercancel = (e) => fingers.delete(e.pointerId);
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (M) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+canvas.onkeydown = (e) => {
+  const step = 80 / view.k, move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+  if (move) { view.x += move[0]; view.z += move[1]; clampView(); redraw(); }
+  else if (e.key === '+' || e.key === '=') zoomAt(W / 2, H / 2, 1.4);
+  else if (e.key === '-') zoomAt(W / 2, H / 2, 1 / 1.4);
+};
+$('find').oninput = () => {
+  const words = $('find').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = words.join('').length < 2 ? [] : index.filter((h) => words.every((w) => h.low.includes(w))).sort((a, b) => b.low.startsWith(words[0]) - a.low.startsWith(words[0]) || a.name.length - b.name.length).slice(0, 12);
+  if (!words.length) { focus = null; redraw(); }
+  $('hits').replaceChildren(...hits.map((h) => { const b = document.createElement('button'); b.textContent = h.name; b.onclick = () => { focus = h; $('find').value = h.name; $('hits').replaceChildren(); fit(boxOf(h.lines)); }; return b; }));
+};
+$('layers').append(...LAYERS.map((l) => {
+  const b = document.createElement('button'), dot = document.createElement('i');
+  dot.style.background = l.color; b.append(dot, l.label); b.setAttribute('aria-pressed', l.on);
+  b.onclick = () => { l.on = !l.on; b.setAttribute('aria-pressed', l.on); redraw(); };
+  return b;
+}));
+addEventListener('resize', resize);
+(async () => {
+  try {
+    prepare(window.CALGARY ?? await (await fetch('./calgary.json')).json());
+    $('find').disabled = false; $('find').placeholder = 'Find a street or park';
+    resize(); fit(M.bounds, 0.96);
+  } catch (e) { $('find').placeholder = 'The map did not load. Reload to try again.'; console.error(e); }
+})();
+</script>
+</body>
+</html>
