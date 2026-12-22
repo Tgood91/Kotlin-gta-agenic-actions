@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createRockies } from './rockies';
 import { getMapInfo } from './catalog';
 import {
   createAirportJet,
@@ -16,7 +17,6 @@ import {
   createNavyPierFerrisWheel,
   createPeaceBridge,
   createRadarStation,
-  createRockyMountainRing,
   createSaddledome,
   createStateCapitol,
   createSuburbanHouse,
@@ -189,7 +189,7 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
       : mapId === 'bow_valley'
         ? 'alpine_mix'
         : 'alpine_mix';
-  root.add(createRockyMountainRing(info.worldRadius, textures, mountainBiome));
+  root.add(createRockies(info.worldRadius, mountainBiome));
 
   const clearZones: Array<{ x: number; z: number; r: number }> = [
     { x: info.spawnPos[0], z: info.spawnPos[1], r: 16 },

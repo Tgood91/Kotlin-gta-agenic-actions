@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { pbr } from './downtownWorld';
-import type { TrafficCarRig } from './models';
+import { addWheels, carBody, CarShape, carWheel } from './carBody';
+import { paint } from './carModels';
+import { Baked, Kit, meshes, Pair, Surface } from './gear';
+import type { TrafficCarRig } from './rigs';
 
 type Body = 'hatch' | 'sedan' | 'coupe' | 'super' | 'suv' | 'pickup' | 'van' | 'box' | 'bike' | 'scooter';
 type Extra = 'softtop' | 'spoiler' | 'rack' | 'bullbar' | 'tarp' | 'medic' | 'ladder';
@@ -65,227 +66,98 @@ export function pickStreetVehicle(): StreetVehicle {
   return STREET_VEHICLES.find((s) => (at -= s.weight) < 0) ?? STREET_VEHICLES[0];
 }
 
-/** Side view, front to back. Lengths are fractions of the car; heights are fractions between underside and roof. */
+/** Side view: heights as fractions between underside and roof, lengths as fractions of the car. */
 interface Side {
-  nose: number;
   hood: number;
   belt: number;
-  tail: number;
   /** Windscreen base, roof front, roof back, rear glass base. */
   cabin: [number, number, number, number];
-  wheels: [number, number];
+  wheels: Pair;
+  look: Partial<CarShape>;
 }
 const SIDES: Record<Exclude<Body, 'bike' | 'scooter'>, Side> = {
-  hatch: { nose: 0.4, hood: 0.5, belt: 0.56, tail: 0.56, cabin: [0.27, 0.42, 0.86, 0.97], wheels: [0.18, 0.83] },
-  sedan: { nose: 0.4, hood: 0.52, belt: 0.58, tail: 0.56, cabin: [0.29, 0.42, 0.7, 0.84], wheels: [0.19, 0.8] },
-  coupe: { nose: 0.38, hood: 0.52, belt: 0.58, tail: 0.6, cabin: [0.35, 0.5, 0.68, 0.88], wheels: [0.19, 0.8] },
-  super: { nose: 0.26, hood: 0.46, belt: 0.58, tail: 0.64, cabin: [0.27, 0.47, 0.6, 0.86], wheels: [0.19, 0.8] },
-  suv: { nose: 0.44, hood: 0.52, belt: 0.56, tail: 0.56, cabin: [0.27, 0.37, 0.92, 0.98], wheels: [0.18, 0.8] },
-  pickup: { nose: 0.44, hood: 0.52, belt: 0.56, tail: 0.54, cabin: [0.27, 0.36, 0.57, 0.61], wheels: [0.18, 0.79] },
-  van: { nose: 0.32, hood: 0.42, belt: 0.5, tail: 0.5, cabin: [0.11, 0.24, 0.98, 0.995], wheels: [0.17, 0.79] },
-  box: { nose: 0.3, hood: 0.42, belt: 0.46, tail: 0.46, cabin: [0.04, 0.1, 0.27, 0.29], wheels: [0.17, 0.76] },
+  hatch: { hood: 0.44, belt: 0.58, cabin: [0.27, 0.42, 0.84, 0.95], wheels: [0.19, 0.83], look: { lamp: 'swept', spokes: 6 } },
+  sedan: { hood: 0.44, belt: 0.59, cabin: [0.29, 0.43, 0.69, 0.84], wheels: [0.19, 0.79], look: { lamp: 'swept', spokes: 10 } },
+  coupe: { hood: 0.46, belt: 0.61, cabin: [0.34, 0.5, 0.67, 0.88], wheels: [0.2, 0.79], look: { lamp: 'slim', lights: 'bar', sport: true, flares: true, rim: 'darkAlloy', spokes: 5 } },
+  super: { hood: 0.38, belt: 0.6, cabin: [0.25, 0.46, 0.6, 0.9], wheels: [0.2, 0.79], look: { lamp: 'bar', lights: 'bar', sport: true, flares: true, rim: 'darkAlloy', roofPanel: 'carbon', wing: 'lip', spokes: 5 } },
+  suv: { hood: 0.47, belt: 0.58, cabin: [0.27, 0.37, 0.88, 0.96], wheels: [0.18, 0.79], look: { lamp: 'tall', flares: true, spokes: 6 } },
+  pickup: { hood: 0.47, belt: 0.58, cabin: [0.29, 0.38, 0.57, 0.61], wheels: [0.19, 0.79], look: { lamp: 'tall', bed: true, flares: true, spokes: 6 } },
+  van: { hood: 0.38, belt: 0.52, cabin: [0.13, 0.25, 0.95, 0.975], wheels: [0.17, 0.79], look: { doors: 2, lamp: 'tall', panelVan: true, top: 0.9, spokes: 6 } },
+  box: { hood: 0.33, belt: 0.45, cabin: [0.07, 0.12, 0.27, 0.29], wheels: [0.15, 0.76], look: { doors: 2, lamp: 'tall', bed: true, top: 0.9, spokes: 6 } },
 };
+const SEATS: Record<StreetVehicle['seats'], Surface> = { denim: 'jeans', canvas: 'canvas', leather: 'leather' };
 
-type Part = 'paint' | 'glass' | 'trim' | 'seat' | 'carbon' | 'rim' | 'head' | 'tail' | 'cloth' | 'white' | 'accent';
-type Parts = Partial<Record<Part, THREE.BufferGeometry[]>>;
-type Side2D = Array<[number, number]>;
-
-const put = (parts: Parts, part: Part, g: THREE.BufferGeometry) => {
-  const flat = g.index ? g.toNonIndexed() : g;
-  (parts[part] ??= []).push(flat);
-};
-const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-
-/** Extrudes a side view across the car, centred on x. */
-function across(shape: THREE.Shape, width: number, x = 0, bevel = 0): THREE.BufferGeometry {
-  const depth = width - bevel * 2;
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 8 });
-  return g.translate(0, 0, -depth / 2).rotateY(-Math.PI / 2).translate(x, 0, 0);
-}
-const poly = (points: Side2D) => new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
-
-function wheel(parts: Parts, r: number, width: number, x: number, z: number): void {
-  put(parts, 'trim', new THREE.CylinderGeometry(r, r, width, 18).rotateZ(Math.PI / 2).translate(x, r, z));
-  put(parts, 'rim', new THREE.CylinderGeometry(r * 0.62, r * 0.62, width + 0.03, 12).rotateZ(Math.PI / 2).translate(x, r, z));
-}
-
-function carParts(s: StreetVehicle): Parts {
+function carParts(k: Kit, s: StreetVehicle): void {
   const side = SIDES[s.body as keyof typeof SIDES];
-  const parts: Parts = {};
-  const z = (f: number) => (f - 0.5) * s.length;
   const y = (f: number) => s.clearance + (s.height - s.clearance) * f;
-  const [a, b, c, d] = side.cabin.map(z);
-  const [belt, roof] = [y(side.belt), s.height];
-  const w = s.width;
-  const arch = s.wheel * 1.16;
-
-  // Body with wheel arches cut out
-  const lower = new THREE.Shape();
-  lower.moveTo(z(0.02), s.clearance + 0.04);
-  for (const f of side.wheels) {
-    const reach = Math.sqrt(Math.max(0.01, arch ** 2 - (s.wheel - s.clearance) ** 2));
-    const start = Math.atan2(s.clearance - s.wheel, -reach);
-    lower.lineTo(z(f) - reach, s.clearance);
-    lower.absarc(z(f), s.wheel, arch, start < 0 ? start + Math.PI * 2 : start, Math.atan2(s.clearance - s.wheel, reach), true);
-  }
-  lower.lineTo(z(0.985), s.clearance + 0.06);
-  lower.lineTo(z(1), y(side.tail * 0.7));
-  lower.lineTo(z(0.985), y(side.tail));
-  lower.lineTo(d, belt);
-  lower.lineTo(a, belt);
-  lower.quadraticCurveTo(z(side.cabin[0] * 0.5), y(side.hood + 0.03), z(0.025), y(side.nose));
-  lower.lineTo(z(0), y(side.nose * 0.6));
-  lower.closePath();
-  put(parts, 'paint', across(lower, w, 0, 0.05));
-
-  // Cabin: glass all round, painted roof and pillars
-  const inner = w * 0.84;
-  put(parts, 'glass', across(poly([[a + 0.04, belt - 0.03], [b, roof - 0.05], [c, roof - 0.05], [d - 0.04, belt - 0.03]]), inner));
-  const solidRear = s.body === 'van';
-  const lid = across(poly([[b - 0.06, roof - 0.07], [b + 0.04, roof - 0.005], [c - 0.04, roof], [c + 0.05, roof - 0.07]]), inner + 0.05, 0, 0.02);
-  put(parts, s.extra === 'softtop' ? 'cloth' : s.body === 'super' ? 'carbon' : 'paint', lid);
-  const mid = (b + c) / 2;
-  for (const x of [-inner / 2, inner / 2]) {
-    const pillar = (z0: number, z1: number, t: number) => across(poly([[z0, belt - 0.02], [z1, roof - 0.04], [z1 + t, roof - 0.04], [z0 + t, belt - 0.02]]), 0.05, x);
-    put(parts, 'paint', pillar(a, b - 0.03, 0.09));
-    put(parts, 'paint', pillar(d - 0.12, c - 0.08, 0.12));
-    if (s.body !== 'coupe' && s.body !== 'super') put(parts, 'trim', pillar(mid, mid, 0.08));
-    // Door handles and mirrors
-    put(parts, 'trim', box(0.05, 0.035, 0.16, (Math.sign(x) * w) / 2, belt - 0.12, mid - 0.1));
-    put(parts, 'paint', box(0.18, 0.12, 0.09, Math.sign(x) * (inner / 2 + 0.12), belt + 0.08, a + 0.3));
-  }
-  if (solidRear) put(parts, 'paint', across(poly([[mid - s.length * 0.12, belt - 0.02], [mid - s.length * 0.12, roof - 0.03], [c + 0.02, roof - 0.03], [d, belt - 0.02]]), inner + 0.06));
-
-  // Seats show through the glass
-  const row = (at: number) => {
-    for (const x of [-0.24, 0.24]) {
-      put(parts, 'seat', box(w * 0.26, 0.14, 0.5, x * w, belt - 0.02, at));
-      put(parts, 'seat', box(w * 0.26, Math.min(0.62, roof - belt - 0.1), 0.13, x * w, belt + Math.min(0.62, roof - belt - 0.1) / 2, at + 0.27));
-    }
+  const [a, b, c, d] = side.cabin.map((f) => f * s.length);
+  const belt = y(side.belt);
+  const shape: CarShape = {
+    length: s.length, width: s.width, height: s.height, clearance: s.clearance, wheel: s.wheel, axles: side.wheels.map((f) => f * s.length),
+    hood: y(side.hood), cowl: [a, belt], roof: [b, c], deck: [d, belt + 0.02], doors: s.body === 'coupe' || s.body === 'super' ? 2 : 4, seat: SEATS[s.seats], ...side.look,
   };
-  row(a + (b - a) + Math.min(0.5, (c - b) * 0.3));
-  if (s.body === 'sedan' || s.body === 'suv' || s.body === 'hatch') row(c - 0.45);
+  if (s.extra === 'softtop') shape.roofPanel = 'canvas';
+  if (s.extra === 'spoiler') shape.wing = 'tall';
+  carBody(k, shape, 'far');
+  addWheels(k, shape, 'far');
 
-  // Bumpers, grille, lights
-  const sport = s.body === 'super' || s.body === 'coupe';
-  put(parts, sport ? 'carbon' : 'trim', box(w * 0.96, 0.12, 0.12, 0, s.clearance + 0.1, z(0) - 0.01));
-  put(parts, sport ? 'carbon' : 'trim', box(w * 0.96, 0.14, 0.12, 0, s.clearance + 0.12, z(1)));
-  put(parts, 'trim', box(w * 0.5, 0.14, 0.05, 0, y(side.nose * 0.55), z(0) - 0.04));
-  for (const x of [-1, 1]) {
-    put(parts, 'head', box(w * 0.2, 0.1, 0.07, x * w * 0.36, y(side.nose * 0.8), z(0.01) - 0.05));
-    put(parts, 'tail', box(w * 0.2, 0.11, 0.06, x * w * 0.36, y(side.tail * 0.8), z(1) + 0.03));
-    put(parts, 'trim', box(0.06, 0.07, (side.wheels[1] - side.wheels[0]) * s.length - arch * 2.1, (x * w) / 2, s.clearance + 0.05, z((side.wheels[0] + side.wheels[1]) / 2)));
-    for (const f of side.wheels) wheel(parts, s.wheel, 0.23, x * (w / 2 - 0.09), z(f));
-  }
-
-  if (s.body === 'pickup') {
-    const [start, end] = [d + 0.12, z(0.97)];
-    const [m, l] = [(start + end) / 2, end - start];
-    if (s.extra === 'tarp') put(parts, 'cloth', box(w * 0.9, 0.1, l, 0, belt + 0.05, m));
-    else {
-      put(parts, 'trim', box(w * 0.8, 0.02, l, 0, belt + 0.01, m));
-      for (const x of [-1, 1]) put(parts, 'paint', box(0.07, 0.16, l, x * (w / 2 - 0.05), belt + 0.05, m));
-      put(parts, 'paint', box(w * 0.95, 0.16, 0.07, 0, belt + 0.05, end));
-    }
-  }
-  if (s.extra === 'spoiler') {
-    put(parts, 'carbon', box(w * 0.86, 0.03, 0.26, 0, y(side.tail) + 0.24, z(0.95)));
-    for (const x of [-0.3, 0.3]) put(parts, 'trim', box(0.04, 0.24, 0.1, x * w, y(side.tail) + 0.12, z(0.95)));
-  }
+  const [w, front, roof] = [s.width, -s.length / 2, s.height];
+  if (s.extra === 'tarp') k.box('canvas', w * 0.9, 0.07, s.length - d - 0.12, 0, belt + 0.05, (d + s.length) / 2 + front);
   if (s.extra === 'bullbar') {
-    for (const h of [0.18, 0.36]) put(parts, 'rim', box(w * 0.72, 0.05, 0.05, 0, s.clearance + h, z(0) - 0.16));
-    for (const x of [-0.3, 0.3]) put(parts, 'rim', box(0.05, 0.34, 0.05, x * w, s.clearance + 0.26, z(0) - 0.15));
+    for (const h of [0.2, 0.44]) k.box('gunmetal', w * 0.66, 0.05, 0.05, 0, s.clearance + h, front - 0.14);
+    for (const x of [-0.26, 0.26]) k.box('gunmetal', 0.05, 0.42, 0.05, x * w, s.clearance + 0.3, front - 0.13);
   }
-  if (s.extra === 'rack') for (const f of [0.2, 0.5, 0.8]) put(parts, 'rim', box(inner, 0.04, 0.05, 0, roof + 0.07, b + (c - b) * f));
+  if (s.extra === 'rack') for (const f of [0.2, 0.5, 0.8]) k.box('gunmetal', w * 0.76, 0.04, 0.05, 0, roof + 0.05, b + (c - b) * f + front);
   if (s.body === 'box') {
-    const [start, end] = [d + 0.06, z(0.99)];
+    const [start, end] = [d + 0.1 + front, s.length / 2 - 0.05];
     const [m, l] = [(start + end) / 2, end - start];
-    put(parts, 'paint', box(w * 0.98, roof - belt + 0.1, l, 0, (roof + belt) / 2, m));
-    for (const x of [-1, 1]) put(parts, s.extra === 'medic' ? 'accent' : 'white', box(0.02, 0.18, l * 0.98, x * w * 0.497, belt + 0.2, m));
-    if (s.extra === 'medic') for (const x of [-1, 1]) {
-      put(parts, 'accent', box(0.02, 0.7, 0.22, x * w * 0.498, belt + 0.85, m));
-      put(parts, 'accent', box(0.02, 0.22, 0.7, x * w * 0.498, belt + 0.85, m));
-    }
+    const band: Surface = s.extra === 'medic' ? 'blue' : 'white';
+    k.box('paint', w * 0.98, roof - belt + 0.42, l, 0, (roof + belt) / 2 - 0.16, m);
+    for (const x of [-1, 1]) k.box(band, 0.02, 0.18, l * 0.98, x * w * 0.492, belt + 0.2, m);
+    if (s.extra === 'medic') for (const x of [-1, 1]) k.box('blue', 0.02, 0.7, 0.22, x * w * 0.493, belt + 0.85, m).box('blue', 0.02, 0.22, 0.7, x * w * 0.493, belt + 0.85, m);
     if (s.extra === 'ladder') {
-      for (const x of [-0.35, 0.35]) put(parts, 'rim', box(0.08, 0.1, l * 0.95, x, roof + 0.16, m));
-      for (let k = 0; k < 11; k++) put(parts, 'rim', box(0.7, 0.05, 0.05, 0, roof + 0.16, start + 0.3 + (k * (l - 0.6)) / 10));
+      for (const x of [-0.35, 0.35]) k.box('alloy', 0.08, 0.1, l * 0.95, x, roof + 0.16, m);
+      for (let i = 0; i < 11; i++) k.box('alloy', 0.7, 0.05, 0.05, 0, roof + 0.16, start + 0.3 + (i * (l - 0.6)) / 10);
     }
-    put(parts, 'tail', box(w * 0.5, 0.12, 0.2, 0, roof + 0.06, (b + c) / 2));
+    k.box('tail', w * 0.5, 0.12, 0.2, 0, roof + 0.06, (b + c) / 2 + front);
   }
-  return parts;
 }
 
-function bikeParts(s: StreetVehicle): Parts {
-  const parts: Parts = {};
+function bikeParts(k: Kit, s: StreetVehicle): void {
   const half = s.length / 2 - s.wheel;
   const seat = s.height * 0.7;
-  for (const e of [-half, half]) wheel(parts, s.wheel, 0.13, 0, e);
+  const wheel = carWheel(s.wheel, 0.13, s.body === 'bike' ? 'darkAlloy' : 'alloy', 5, 'far')[1];
+  for (const z of [-half, half]) for (const [f, g] of wheel) k.add(f, g.clone().translate(0, s.wheel, z), true);
   if (s.body === 'scooter') {
-    put(parts, 'paint', across(poly([[-half + 0.12, 0.2], [half + 0.1, 0.22], [half + 0.24, seat - 0.04], [0.08, seat - 0.06], [0, 0.34], [-half + 0.34, 0.32], [-half + 0.22, 0.86], [-half + 0.1, 0.88]]), 0.36, 0, 0.03));
+    k.side('paint', [[half - 0.12, 0.2], [-half - 0.1, 0.22], [-half - 0.24, seat - 0.04], [-0.08, seat - 0.06], [0, 0.34], [half - 0.34, 0.32], [half - 0.22, 0.86], [half - 0.1, 0.88]], 0.36, 0, 0.03);
   } else {
-    put(parts, 'trim', box(0.3, 0.34, 0.5, 0, s.clearance + 0.24, -0.02));
-    put(parts, 'paint', across(poly([[-half + 0.1, 0.62], [-0.5, 0.94], [-0.15, seat + 0.16], [0.18, seat], [half + 0.2, seat + 0.14], [0.45, 0.6], [0, 0.55]]), 0.24, 0, 0.04));
-    put(parts, 'rim', new THREE.CylinderGeometry(0.05, 0.06, 0.7, 8).rotateX(Math.PI / 2 - 0.12).translate(0.2, 0.36, 0.5));
+    k.box('gunmetal', 0.3, 0.34, 0.5, 0, s.clearance + 0.24, -0.02);
+    k.side('paint', [[half - 0.1, 0.62], [0.5, 0.94], [0.15, seat + 0.16], [-0.18, seat], [-half - 0.2, seat + 0.14], [-0.45, 0.6], [0, 0.55]], 0.24, 0, 0.04);
+    k.add('stainless', new THREE.CylinderGeometry(0.05, 0.06, 0.7, 10).rotateX(Math.PI / 2 - 0.12).translate(0.2, 0.36, 0.5));
   }
-  put(parts, 'seat', box(0.28, 0.09, 0.66, 0, seat + 0.03, 0.34));
-  put(parts, 'rim', box(0.05, 0.62, 0.06, 0, s.wheel + 0.28, -half + 0.07));
-  put(parts, 'trim', box(s.width, 0.04, 0.05, 0, s.height - 0.1, -half + 0.24));
-  put(parts, 'head', box(0.18, 0.13, 0.07, 0, s.height - 0.24, -half + 0.05));
-  put(parts, 'tail', box(0.16, 0.07, 0.06, 0, seat, half + 0.2));
-  put(parts, 'glass', box(0.26, 0.2, 0.03, 0, s.height - 0.02, -half + 0.12));
-  // Rider: jacket, jeans and helmet
-  put(parts, 'cloth', box(0.42, 0.56, 0.26, 0, seat + 0.38, 0.16));
-  for (const x of [-0.17, 0.17]) {
-    put(parts, 'cloth', box(0.11, 0.1, 0.52, x * 1.35, seat + 0.46, -0.16));
-    put(parts, 'cloth', box(0.14, 0.15, 0.44, x, seat + 0.05, -0.02));
-    put(parts, 'cloth', box(0.13, 0.46, 0.14, x, seat - 0.2, -0.16));
-  }
-  put(parts, 'accent', new THREE.SphereGeometry(0.17, 12, 9).translate(0, seat + 0.83, 0.13));
-  return parts;
+  k.box('leather', 0.28, 0.09, 0.66, 0, seat + 0.03, 0.34);
+  for (const x of [-0.09, 0.09]) k.box('alloy', 0.035, 0.62, 0.05, x, s.wheel + 0.28, -half + 0.07, -0.2);
+  k.box('black', s.width, 0.04, 0.05, 0, s.height - 0.1, -half + 0.24).box('head', 0.18, 0.13, 0.07, 0, s.height - 0.24, -half + 0.05).box('tail', 0.16, 0.07, 0.06, 0, seat, half + 0.2);
+  k.box('glass', 0.26, 0.2, 0.03, 0, s.height - 0.02, -half + 0.12);
+  // Rider: jacket, jeans, boots and helmet
+  k.box('knit', 0.42, 0.56, 0.26, 0, seat + 0.38, 0.16);
+  for (const x of [-0.17, 0.17]) k.box('knit', 0.11, 0.1, 0.52, x * 1.35, seat + 0.46, -0.16).box('jeans', 0.14, 0.15, 0.44, x, seat + 0.05, -0.02).box('jeans', 0.13, 0.4, 0.14, x, seat - 0.18, -0.16).box('boot', 0.12, 0.12, 0.26, x, seat - 0.42, -0.22);
+  k.add('blue', new THREE.SphereGeometry(0.17, 14, 10).translate(0, seat + 0.83, 0.13)).box('glass', 0.26, 0.11, 0.05, 0, seat + 0.84, -0.03);
 }
 
-let shared: Record<Exclude<Part, 'paint' | 'seat' | 'cloth'>, THREE.Material> & Record<StreetVehicle['seats'], THREE.Material> | null = null;
-const paints = new Map<number, THREE.Material>();
-const models = new Map<string, Partial<Record<Part, THREE.BufferGeometry>>>();
-
-function materials() {
-  if (shared) return shared;
-  const surface = (name: string, repeat: number, color: number, metalness: number) => pbr(name, repeat, { vertexColors: false, color, metalness });
-  shared = {
-    glass: new THREE.MeshStandardMaterial({ color: 0x1d2f3c, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.62 }),
-    trim: new THREE.MeshStandardMaterial({ color: 0x1b1e21, roughness: 0.82, metalness: 0.1 }),
-    carbon: surface('carbon', 3, 0x5a5e63, 0),
-    rim: surface('steel', 1, 0xe3e8ec, 0),
-    denim: surface('denim', 1.5, 0x5f7fa8, 0),
-    canvas: surface('canvas', 1.2, 0xc2ad86, 0),
-    leather: surface('leather', 1.5, 0x9a6238, 0),
-    head: new THREE.MeshStandardMaterial({ color: 0xfff0c4, emissive: 0xffd278, emissiveIntensity: 1.1 }),
-    tail: new THREE.MeshStandardMaterial({ color: 0xc92a2a, emissive: 0xff2b2b, emissiveIntensity: 0.8 }),
-    white: new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.5 }),
-    accent: new THREE.MeshStandardMaterial({ color: 0x1f6fb5, roughness: 0.35 }),
-  };
-  return shared;
-}
-
+const models = new Map<string, Baked>();
 /** Builds one vehicle facing -Z with its wheels on y = 0. Shapes and materials are shared, so do not dispose them. */
 export function createStreetVehicle(s: StreetVehicle, colorHex: number): TrafficCarRig {
   let model = models.get(s.id);
   if (!model) {
-    model = {};
-    const parts = s.body === 'bike' || s.body === 'scooter' ? bikeParts(s) : carParts(s);
-    for (const [part, list] of Object.entries(parts) as Array<[Part, THREE.BufferGeometry[]]>) model[part] = mergeGeometries(list);
-    models.set(s.id, model);
+    const k = new Kit();
+    if (s.body === 'bike' || s.body === 'scooter') bikeParts(k, s);
+    else carParts(k, s);
+    models.set(s.id, (model = k.bake()));
   }
-  const color = s.paint ?? colorHex;
-  let paint = paints.get(color);
-  if (!paint) paints.set(color, (paint = new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.4, envMapIntensity: 1.3 })));
-  const m = materials();
-  const group = new THREE.Group();
+  const group = meshes(model, paint(s.paint ?? colorHex));
   group.name = s.name;
-  for (const [part, geometry] of Object.entries(model) as Array<[Part, THREE.BufferGeometry]>) {
-    const mesh = new THREE.Mesh(geometry, part === 'paint' ? paint : part === 'seat' ? m[s.seats] : part === 'cloth' ? (s.extra ? m.canvas : m.denim) : m[part]);
-    mesh.castShadow = part === 'paint' || part === 'cloth';
-    group.add(mesh);
-  }
+  // Only the big shapes throw a shadow
+  for (const mesh of group.children) mesh.castShadow = (mesh as THREE.Mesh).material === paint(s.paint ?? colorHex) || (mesh as THREE.Mesh).geometry === model.find(([f]) => f === 'tyre')?.[1];
   return { group };
 }

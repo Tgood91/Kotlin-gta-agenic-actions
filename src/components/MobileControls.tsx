@@ -209,7 +209,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         </div>
 
         {/* RIGHT: On-Foot Combat Cluster (Fire, Sprint, Roll, Reload) */}
-        <div className="pointer-events-auto flex flex-col items-end gap-2 touch-none">
+        <div className="pointer-events-auto flex flex-col [@media(max-height:480px)]:flex-row items-end gap-2 touch-none">
           <div className="flex items-center gap-2">
             <button
               type="button"

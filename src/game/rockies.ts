@@ -1,0 +1,72 @@
+import * as THREE from 'three';
+import relief from '../assets/downtown/rockies-height.json';
+import { pbr } from './downtownWorld';
+
+const heights = (() => {
+  const raw = atob(relief.heights);
+  const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  return Float32Array.from(new Uint16Array(bytes.buffer), (v) => v / 65535);
+})();
+
+/** One mountain from the height map, sinking into the ground at its edges. */
+function massif(width: number, peak: number, cells: number): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(width, width, cells, cells).rotateX(-Math.PI / 2);
+  const { position: p, uv } = g.attributes;
+  const n = relief.size - 1;
+  for (let i = 0; i < p.count; i++) {
+    const u = uv.getX(i);
+    const v = 1 - uv.getY(i);
+    const [x, y] = [Math.min(n - 1, Math.floor(u * n)), Math.min(n - 1, Math.floor(v * n))];
+    const [fx, fy] = [u * n - x, v * n - y];
+    const at = (a: number, b: number) => heights[(y + b) * relief.size + x + a];
+    const h = (at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fy) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fy;
+    const edge = Math.min(1, Math.min(u, 1 - u, v, 1 - v) / 0.3);
+    const fade = edge * edge * (3 - 2 * edge);
+    p.setY(i, h * peak * fade - (1 - fade) * 1.4);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+let shared: { near: THREE.BufferGeometry; snow: THREE.Material; green: THREE.Material } | null = null;
+function parts() {
+  if (shared) return shared;
+  const look = { vertexColors: false, normalScale: new THREE.Vector2(0.75, 0.75), metalness: 0 };
+  const snow = pbr('rockies', 1, look);
+  // The foothills are the same ground in summer colours, so only the colour map differs
+  const green = snow.clone();
+  green.map = pbr('foothills', 1, look).map;
+  return (shared = { near: massif(138, 92, 52), snow, green });
+}
+
+/** Foothills in front and snowy peaks behind, all the way round the map. Shapes and textures are shared between maps. */
+export function createRockies(radius: number, biome: 'alpine_mix' | 'snow_peaks' | 'foothills_green'): THREE.Group {
+  const { near, snow, green } = parts();
+  const group = new THREE.Group();
+  const at = new THREE.Object3D();
+  const ring = (count: number, material: THREE.Material, place: (i: number) => void) => {
+    const mesh = new THREE.InstancedMesh(near, material, count);
+    for (let i = 0; i < count; i++) {
+      place(i);
+      at.updateMatrix();
+      mesh.setMatrixAt(i, at.matrix);
+    }
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+  };
+  ring(13, biome === 'snow_peaks' ? snow : green, (i) => {
+    const angle = (i / 13) * Math.PI * 2 + 0.12;
+    const wide = 0.95 + ((i * 5) % 7) * 0.06;
+    at.position.set(Math.cos(angle) * (radius + 78 + (i % 3) * 14), -0.4, Math.sin(angle) * (radius + 78 + (i % 3) * 14));
+    at.rotation.y = angle + i * 0.85;
+    at.scale.set(wide, 0.3 + ((i * 3) % 5) * 0.05, wide * 0.94);
+  });
+  ring(16, biome === 'foothills_green' ? green : snow, (i) => {
+    const angle = ((i + 0.5) / 16) * Math.PI * 2;
+    const wide = 1.35 + ((i * 7) % 6) * 0.12;
+    at.position.set(Math.cos(angle) * (radius + 148 + (i % 3) * 22), -0.6, Math.sin(angle) * (radius + 148 + (i % 3) * 22));
+    at.rotation.y = angle * 1.3 + i * 0.7;
+    at.scale.set(wide, 0.95 + ((i * 11) % 6) * 0.13, wide * 1.05);
+  });
+  return group;
+}

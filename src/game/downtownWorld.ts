@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createRockies } from './rockies';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CityVendor, cityVendors } from './cityJobs';
 import { CityBuilding, Downtown, getDowntown, inRing, Point } from './downtown';
@@ -7,7 +8,6 @@ import {
   createAlpineGarage,
   createCalgaryTower,
   createPeaceBridge,
-  createRockyMountainRing,
   createSaddledome,
   createTrafficCarModel,
 } from './models';
@@ -285,6 +285,55 @@ function tiled(source: THREE.Texture, repeat: number): THREE.Texture {
   return t;
 }
 
+/** Spruce: drooping tiers with ragged edges, lighter at the tips. */
+function spruceTree(): THREE.BufferGeometry {
+  const parts = [cylinder(0.1, 0.2, 1.6, 6, 0.8, 0x4a3a2e)];
+  for (let t = 0; t < 7; t++) {
+    const [r, y] = [1.75 * (1 - t / 7.6), 1.5 + t * 0.82];
+    const g = new THREE.ConeGeometry(r, 1.55, 14, 1, true).toNonIndexed();
+    const p = g.getAttribute('position');
+    const color = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const rim = p.getY(i) < 0;
+      const k = Math.round(((Math.atan2(p.getX(i), p.getZ(i)) + Math.PI) / (Math.PI * 2)) * 14) % 14;
+      const wide = rim ? (k % 2 ? 0.62 : 1 + ((k * 7 + t * 3) % 5) * 0.05) : 1;
+      p.setXYZ(i, p.getX(i) * wide, p.getY(i) + y + (rim && !(k % 2) ? -0.22 : 0), p.getZ(i) * wide);
+      const c = C(rim && !(k % 2) ? 0x5f7d4c : rim ? 0x2c4531 : 0x36543a);
+      color.set([c.r, c.g, c.b], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    g.rotateY(t * 0.9);
+    g.computeVertexNormals();
+    parts.push(g);
+  }
+  return mergeGeometries(parts);
+}
+/** Autumn tree: forked trunk under a crown of loose clumps, shaded from its middle outwards. */
+function leafyTree(): THREE.BufferGeometry {
+  const parts = [cylinder(0.12, 0.2, 2.4, 6, 1.2, 0x57473a)];
+  for (const [x, z] of [[0.5, 0.1], [-0.4, 0.35], [0, -0.5]]) parts.push(paint(new THREE.CylinderGeometry(0.05, 0.09, 1.7, 5).rotateZ(-x).rotateX(z).translate(x * 0.75, 2.9, z * 0.75), 0x57473a));
+  const clumps = [[0, 4.9, 0, 1.3], [1, 4.1, 0.1, 1.05], [-0.8, 4.2, 0.75, 1.1], [-0.2, 4, -0.95, 1.05]];
+  const [low, high] = [C(0x7a5a2c), C(0xd1a24a)];
+  for (const [n, [x, y, z, r]] of clumps.entries()) {
+    const g = new THREE.IcosahedronGeometry(r, 1);
+    const [p, q] = [g.getAttribute('position'), g.getAttribute('normal')];
+    const color = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(p, i);
+      const rough = 1 + 0.17 * Math.sin(v.x * 9 + n) * Math.cos(v.y * 8 + v.z * 7);
+      v.multiplyScalar(rough).add(new THREE.Vector3(x, y, z));
+      p.setXYZ(i, v.x, v.y, v.z);
+      const c = low.clone().lerp(high, THREE.MathUtils.clamp((v.y - 3.1) / 2.8 + (rough - 1) * 1.6, 0, 1));
+      color.set([c.r, c.g, c.b], i * 3);
+      v.sub(new THREE.Vector3(0, 4, 0)).normalize();
+      q.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    parts.push(g);
+  }
+  return mergeGeometries(parts);
+}
+
 function propShapes(): Record<string, { geometry: THREE.BufferGeometry; shadow: boolean; far: number }> {
   return {
     lamp: { geometry: mergeGeometries([cylinder(0.07, 0.11, 7.4, 5, 3.7, 0x3f464c), box(0.12, 0.12, 1.7, 0, 7.3, 0.8, 0x3f464c), box(0.32, 0.14, 0.7, 0, 7.24, 1.6, 0xfff1c9)]), shadow: false, far: 420 },
@@ -299,8 +348,8 @@ function propShapes(): Record<string, { geometry: THREE.BufferGeometry; shadow: 
       shadow: false,
       far: 320,
     },
-    leafy: { geometry: mergeGeometries([cylinder(0.14, 0.22, 2.6, 5, 1.3, 0x5b4636), paint(new THREE.IcosahedronGeometry(2, 0).scale(1, 1.25, 1).translate(0, 4.4, 0), 0x6f8f4a)]), shadow: true, far: 900 },
-    spruce: { geometry: mergeGeometries([cylinder(0.14, 0.2, 1.4, 5, 0.7, 0x5b4636), paint(new THREE.ConeGeometry(1.7, 4, 6).translate(0, 3, 0), 0x3c5f46), paint(new THREE.ConeGeometry(1.2, 3.2, 6).translate(0, 5.2, 0), 0x4a7053)]), shadow: true, far: 900 },
+    leafy: { geometry: leafyTree(), shadow: true, far: 900 },
+    spruce: { geometry: spruceTree(), shadow: true, far: 900 },
     rail: { geometry: box(0.22, 1, 4.1, 0, 0.5, 0, 0xb9bfc4), shadow: false, far: 700 },
   };
 }
@@ -653,7 +702,7 @@ function build(textures: ProceduralTextureSet): BuiltCalgaryMap {
     plain,
   );
   root.add(barrier);
-  const mountains = createRockyMountainRing(330, textures);
+  const mountains = createRockies(330, 'alpine_mix');
   mountains.scale.set(9, 7, 9);
   mountains.position.set(midX, 0, midZ);
   root.add(mountains);

@@ -59,7 +59,10 @@ One game unit is one metre, measured from the Calgary Tower. The area runs from 
 - **Places**: 1,445 real place names, labelled with Mapbox category ids. Zoom in on the `M` map to see them.
 - **Materials**: brick, stone, glass, slate, asphalt, pavers, canvas and denim, each with colour, normal, roughness and shade maps. Awnings hang on real shop fronts and banners on lamp posts.
 - **Street vehicles**: 29 original designs in `src/game/streetFleet.ts`, from hatchbacks to a fire engine, each with its own size and ride height and denim, canvas or leather seats. They drive in traffic and are not for sale.
+- **Evening light**: a real sunset sky lights the streets and reflects in paint and glass.
 - **Traffic and police** follow the streets, and the map line does too.
+
+Sky and most surface materials come from [ambientCG](https://ambientcg.com) (CC0). The Rockies use the project's own terrain maps.
 
 Source data: © OpenStreetMap contributors, Open Database License. The credit shows on the minimap and the map screen; keep it there.
 
@@ -148,7 +151,9 @@ Touch controls auto-enable on touch/mobile viewports (`(pointer: coarse)`, mobil
 | Handbrake Drift / Dodge | `Space` |
 | Nitro Boost / Sprint | `Shift` |
 | Exit / Enter / Jack Vehicle | `E` or `V` |
-| Cycle Camera (`Follow` → `Hood` → `Iso`) | `C` |
+| Cycle Camera (`Follow` → `Hood` or `First Person` → `Iso`) | `C` |
+| Look Around (first person) | Move the mouse after the first click, or drag on a touch screen |
+| Aim Down Sights (first person) | Hold right mouse button |
 | Fire Weapon (Turret or On-Foot) | `F` or Mouse Click |
 | Reload On-Foot Firearm | `R` |
 | Quick-Switch Weapons | `1` – `8` |
