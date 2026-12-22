@@ -17,6 +17,7 @@ interface HudProps {
   onOpenGarage: (tab: GarageTab) => void;
   onOpenMap: () => void;
   onOpenPause: () => void;
+  onOpenControls: () => void;
   onOpenPhoto: () => void;
   onToggleMute: () => void;
   onCancelMission: () => void;
@@ -97,6 +98,7 @@ export const Hud: React.FC<HudProps> = ({
   onOpenGarage,
   onOpenMap,
   onOpenPause,
+  onOpenControls,
   onOpenPhoto,
   onToggleMute,
   onCancelMission,
@@ -255,7 +257,8 @@ export const Hud: React.FC<HudProps> = ({
         : '🟡';
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between overflow-hidden">
+    // The open phone menu goes over the touch buttons
+    <div className={`fixed inset-0 ${phoneOpen ? 'z-20' : 'z-10'} pointer-events-none flex flex-col justify-between overflow-hidden`}>
       {/* First-person crosshair */}
       {hud.isOnFoot && hud.cameraMode === 'hood' && !hud.isWrecked && (
         <div aria-hidden data-testid="crosshair" className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 opacity-90 [&>i]:absolute [&>i]:bg-white [&>i]:shadow-[0_0_2px_#000]">
@@ -625,7 +628,7 @@ export const Hud: React.FC<HudProps> = ({
         <div className="flex flex-col items-end gap-1.5">
           {phoneOpen && (
             <div
-              className="pointer-events-auto w-[258px] max-w-[92vw] rounded-2xl border-2 border-white/18 p-2.5 space-y-2"
+              className="fixed z-20 right-2 bottom-[58px] pointer-events-auto w-[258px] max-w-[92vw] max-h-[calc(100dvh-66px)] overflow-y-auto overscroll-contain alpine-scroll rounded-2xl border-2 border-white/18 p-2.5 space-y-2"
               style={{ backgroundColor: 'rgba(13, 18, 23, 0.96)' }}
             >
               {/* Phone Notch / Header */}
@@ -761,6 +764,16 @@ export const Hud: React.FC<HudProps> = ({
                 className="w-full py-1.5 rounded-lg bg-white/10 hover:bg-white/16 text-xs font-semibold text-white cursor-pointer"
               >
                 ⏸ Pause &amp; Save Backup [Esc]
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPhoneOpen(false);
+                  onOpenControls();
+                }}
+                className="w-full py-1.5 rounded-lg bg-white/10 hover:bg-white/16 text-xs font-semibold text-white cursor-pointer"
+              >
+                ⌨ Controls [H]
               </button>
             </div>
           )}

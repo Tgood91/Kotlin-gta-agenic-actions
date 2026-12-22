@@ -5,6 +5,7 @@ import { SaveData } from '../game/types';
 interface PauseModalProps {
   save: SaveData;
   onResume: () => void;
+  onOpenControls: () => void;
   onResetSave: () => void;
   onImportSave: (rawJson: string) => boolean;
 }
@@ -12,6 +13,7 @@ interface PauseModalProps {
 export const PauseModal: React.FC<PauseModalProps> = ({
   save,
   onResume,
+  onOpenControls,
   onResetSave,
   onImportSave,
 }) => {
@@ -60,53 +62,6 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </p>
         </div>
 
-        <div className="space-y-2 text-xs text-[#c7d3dc] border-t border-b border-white/10 py-4">
-          <div className="flex justify-between">
-            <span>Drive / Walk &amp; Strafe</span>
-            <span className="font-mono-num text-white">W A S D or Arrows</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Handbrake Drift / On-Foot Dodge</span>
-            <span className="font-mono-num text-white">Space</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Nitro Boost / Sprint</span>
-            <span className="font-mono-num text-white">Shift</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Exit / Enter / Commandeer Vehicle</span>
-            <span className="font-mono-num text-white">V (or E)</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Switch View (Follow / Hood / Iso)</span>
-            <span className="font-mono-num text-white">C</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Fire Weapon (Turret or On-Foot)</span>
-            <span className="font-mono-num text-white">F or Left Click</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Reload On-Foot Firearm</span>
-            <span className="font-mono-num text-white">R</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Quick-Switch Weapons</span>
-            <span className="font-mono-num text-white">1 – 7</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Garage, Armory &amp; Lua Marketplace</span>
-            <span className="font-mono-num text-white">G (or E in Bay)</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Standalone World Atlas &amp; Radar</span>
-            <span className="font-mono-num text-white">M</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Cinematic Photo Mode</span>
-            <span className="font-mono-num text-white">P</span>
-          </div>
-        </div>
-
         <div className="flex flex-col gap-2.5">
           <button
             type="button"
@@ -114,6 +69,13 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             className="w-full py-2.5 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] font-display font-bold text-sm cursor-pointer transition-colors"
           >
             Resume Game
+          </button>
+          <button
+            type="button"
+            onClick={onOpenControls}
+            className="w-full py-2.5 rounded-lg bg-white/12 hover:bg-white/20 text-[#f6f3ed] font-semibold text-sm cursor-pointer transition-colors"
+          >
+            Controls
           </button>
 
           {/* Standalone Local Save Export / Import */}

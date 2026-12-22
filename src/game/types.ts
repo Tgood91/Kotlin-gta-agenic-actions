@@ -72,7 +72,7 @@ export type UpgradeKey = 'engine' | 'tires' | 'nitro' | 'armor' | 'weapon';
 
 export type GameMode = 'title' | 'playing';
 
-export type ModalType = 'none' | 'garage' | 'map' | 'pause' | 'photo' | 'vendor';
+export type ModalType = 'none' | 'garage' | 'map' | 'pause' | 'photo' | 'vendor' | 'controls';
 
 export type GarageTab = 'vehicles' | 'upgrades' | 'weapons' | 'jobs' | 'ops' | 'marketplace';
 

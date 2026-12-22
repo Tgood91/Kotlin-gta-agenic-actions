@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalgaryMapModal } from './components/CalgaryMapModal';
+import { ControlsGuide } from './components/ControlsGuide';
 import { GarageModal } from './components/GarageModal';
 import { Hud } from './components/Hud';
 import { MobileControls } from './components/MobileControls';
@@ -135,6 +136,11 @@ export default function App() {
 
   const openPause = useCallback(() => {
     setModal('pause');
+    engineRef.current?.setPaused(true);
+  }, []);
+
+  const openControls = useCallback(() => {
+    setModal('controls');
     engineRef.current?.setPaused(true);
   }, []);
 
@@ -351,7 +357,7 @@ export default function App() {
       />
 
       {/* Title Screen over Live 3D Bow Valley Foothills Orbit */}
-      {mode === 'title' && <TitleScreen save={save} onStart={handleStart} />}
+      {mode === 'title' && <TitleScreen save={save} touch={touchControlsEnabled} onStart={handleStart} />}
 
       {/* Active Playing Phone-First HUD (automatically hidden inside Photo Mode) */}
       {mode === 'playing' && modal !== 'photo' && hud && mapGeo && (
@@ -367,6 +373,7 @@ export default function App() {
             onOpenGarage={openGarage}
             onOpenMap={openMap}
             onOpenPause={openPause}
+            onOpenControls={openControls}
             onOpenPhoto={openPhoto}
             onToggleMute={handleToggleMute}
             onCancelMission={handleCancelMission}
@@ -459,11 +466,14 @@ export default function App() {
         />
       )}
 
+      {mode === 'playing' && modal === 'controls' && <ControlsGuide touch={touchControlsEnabled} onClose={closeModal} />}
+
       {/* Pause Overlay & Standalone Save Backup */}
       {mode === 'playing' && modal === 'pause' && (
         <PauseModal
           save={save}
           onResume={closeModal}
+          onOpenControls={openControls}
           onResetSave={handleResetSave}
           onImportSave={handleImportSave}
         />

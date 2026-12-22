@@ -161,6 +161,8 @@ See `.env.example`. **No API keys are required** to play the game, run the map/a
 
 ## Controls — Desktop & Android Touch-First
 
+The full list is in the game: press `H`, or use **Controls** on the title screen, in the Phone menu or on the pause screen (`src/components/ControlsGuide.tsx`).
+
 ### Android / Phone Touch Controls (`src/components/MobileControls.tsx`)
 
 Touch controls auto-enable on touch/mobile viewports (`(pointer: coarse)`, mobile UA, or `innerWidth <= 900`) and can be toggled anytime via **`🎮 Touch Pad`** inside the **403 Phone** app drawer.
@@ -193,6 +195,7 @@ Touch controls auto-enable on touch/mobile viewports (`(pointer: coarse)`, mobil
 | Open Garage / Armory / Marketplace | `G` (or `E` at Garage Bay) |
 | Open GTA Tactical GPS Map & Atlas | `M` |
 | Open Cinematic Photo Mode | `P` |
+| Controls Guide | `H` |
 | Pause / Save Export & Import | `Esc` |
 
 ---
