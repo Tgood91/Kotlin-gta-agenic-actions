@@ -4,6 +4,15 @@
 >
 > **100% standalone & offline-first** — zero API keys required, zero external runtime dependencies, Android touch-first UX, full cover-art landing page, free Beta firearms, pure TypeScript Lua v4.1 parity core, and deploy-ready Base Sepolia (`84532`) marketplace verification specs.
 
+![Black coupe on an evening street with the Rockies behind](docs/images/evening-drive.webp)
+
+<img src="docs/images/first-person.webp" alt="First-person view with a rifle beside the black coupe" width="49%">
+<img src="docs/images/rally-lever-action.webp" alt="First-person view with an engraved lever-action beside the blue rally car" width="49%">
+<img src="docs/images/convoy-fight.webp" alt="Blue rally car facing an armed convoy" width="49%">
+<img src="docs/images/showroom.webp" alt="Marketplace showroom with a white sedan on the turntable" width="49%">
+
+In-game screenshots. Map data © OpenStreetMap contributors.
+
 ---
 
 ## Table of Contents
