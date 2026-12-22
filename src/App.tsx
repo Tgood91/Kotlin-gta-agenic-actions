@@ -6,6 +6,7 @@ import { MobileControls } from './components/MobileControls';
 import { PauseModal } from './components/PauseModal';
 import { PhotoModeOverlay } from './components/PhotoModeOverlay';
 import { TitleScreen } from './components/TitleScreen';
+import { VendorModal } from './components/VendorModal';
 import { DEFAULT_SAVE } from './game/catalog';
 import { ChinookGameEngine } from './game/engine';
 import {
@@ -13,6 +14,7 @@ import {
   loadCachedGitHubSync,
   syncUpstreamGitHub,
 } from './game/githubSync';
+import { CityJobId, FoodItem, StreetGood } from './game/cityJobs';
 import { DEFAULT_PHOTO_SETTINGS, getPhotoFilterPreset } from './game/photoPostFx';
 import {
   GameMode,
@@ -85,6 +87,8 @@ export default function App() {
     });
 
     engineRef.current = engine;
+    // For automated play tests; not in the built game
+    if (import.meta.env.DEV) (window as unknown as { game: ChinookGameEngine }).game = engine;
     setIsSoftwareGl(engine.isSoftwareRenderer());
     return () => {
       engine.dispose();
@@ -108,6 +112,26 @@ export default function App() {
     setModal('map');
     engineRef.current?.setPaused(true);
   }, []);
+
+  const openVendor = useCallback(() => {
+    setModal('vendor');
+    engineRef.current?.setPaused(true);
+  }, []);
+
+  const handleBuyFood = useCallback((item: FoodItem) => {
+    engineRef.current?.buyFood(item);
+  }, []);
+
+  const handleTradeStreetGood = useCallback((vendorId: string, good: StreetGood, buying: boolean) => {
+    engineRef.current?.tradeStreetGood(vendorId, good, buying);
+  }, []);
+
+  const handleStartCityJob = useCallback(
+    (id: CityJobId, vendorId: string) => {
+      engineRef.current?.startCityJob(id, vendorId);
+    },
+    [],
+  );
 
   const openPause = useCallback(() => {
     setModal('pause');
@@ -332,6 +356,8 @@ export default function App() {
             hud={hud}
             roads2D={mapGeo.roads2D}
             riverBands={mapGeo.riverBands}
+            landmarks={mapGeo.landmarks}
+            onOpenVendor={openVendor}
             gitSync={gitSync}
             onSyncGitHub={handleSyncGitHub}
             onOpenGarage={openGarage}
@@ -361,6 +387,21 @@ export default function App() {
             />
           )}
         </>
+      )}
+
+      {mode === 'playing' && modal === 'vendor' && hud?.nearVendor && engineRef.current?.getVendor(hud.nearVendor.id) && (
+        <VendorModal
+          vendor={engineRef.current.getVendor(hud.nearVendor.id)!}
+          save={save}
+          hp={hud.hp}
+          maxHp={hud.maxHp}
+          onBuyFood={handleBuyFood}
+          onTrade={handleTradeStreetGood}
+          onStartCityJob={handleStartCityJob}
+          onStartJob={handleStartJob}
+          onStartOp={handleStartOp}
+          onClose={closeModal}
+        />
       )}
 
       {/* Cinematic Photo Mode Overlay */}

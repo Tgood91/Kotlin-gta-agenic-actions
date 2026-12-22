@@ -1,0 +1,12 @@
+{
+  "name": "calgary-map-builder",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "downtown": "node downtown.mjs"
+  },
+  "dependencies": {
+    "osm-pbf-parser-node": "1.1.4"
+  }
+}

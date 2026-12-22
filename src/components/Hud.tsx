@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getMapInfo, getWeaponSpec } from '../game/catalog';
+import { drawCityMap, getDowntown } from '../game/downtown';
 import { GitHubSyncReport } from '../game/githubSync';
-import { RoadSegment2D } from '../game/maps';
+import { MapLandmark, RoadSegment2D } from '../game/maps';
 import { getOnFootWeaponSpec } from '../game/onFootWeapons';
 import { GarageTab, HudSnapshot } from '../game/types';
 
@@ -9,6 +10,8 @@ interface HudProps {
   hud: HudSnapshot;
   roads2D: RoadSegment2D[];
   riverBands: Array<{ z: number; halfWidth: number; bridgeXs: number[] }>;
+  landmarks: MapLandmark[];
+  onOpenVendor: () => void;
   gitSync: GitHubSyncReport;
   onSyncGitHub: () => void;
   onOpenGarage: (tab: GarageTab) => void;
@@ -25,10 +28,68 @@ interface HudProps {
   onToggleTouchControls: () => void;
 }
 
+const CITY_SCALE = 0.6; // pixels per metre in the pre-drawn city picture
+let cityPicture: HTMLCanvasElement | null = null;
+function getCityPicture(): HTMLCanvasElement {
+  if (cityPicture) return cityPicture;
+  const { minX, minZ, maxX, maxZ } = getDowntown().bounds;
+  cityPicture = document.createElement('canvas');
+  cityPicture.width = (maxX - minX) * CITY_SCALE;
+  cityPicture.height = (maxZ - minZ) * CITY_SCALE;
+  const ctx = cityPicture.getContext('2d')!;
+  ctx.fillStyle = '#1b252d';
+  ctx.fillRect(0, 0, cityPicture.width, cityPicture.height);
+  ctx.scale(CITY_SCALE, CITY_SCALE);
+  ctx.translate(-minX, -minZ);
+  drawCityMap(ctx, CITY_SCALE, true);
+  return cityPicture;
+}
+
+/** Street map around the player: route, vendors, targets and police. */
+function drawCityMiniMap(ctx: CanvasRenderingContext2D, size: number, hud: HudSnapshot, zoom: number, landmarks: MapLandmark[]): void {
+  const { minX, minZ } = getDowntown().bounds;
+  const scale = (size / 420) * zoom;
+  const toX = (x: number) => size / 2 + (x - hud.playerX) * scale;
+  const toY = (z: number) => size / 2 + (z - hud.playerZ) * scale;
+  ctx.fillStyle = '#10171c';
+  ctx.fillRect(0, 0, size, size);
+  const picture = getCityPicture();
+  ctx.drawImage(picture, toX(minX), toY(minZ), (picture.width / CITY_SCALE) * scale, (picture.height / CITY_SCALE) * scale);
+  if (hud.route) {
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    hud.route.forEach(([x, z], i) => (i ? ctx.lineTo(toX(x), toY(z)) : ctx.moveTo(toX(x), toY(z))));
+    ctx.stroke();
+  }
+  ctx.font = '12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const lm of landmarks) if (lm.icon) ctx.fillText(lm.icon, toX(lm.x), toY(lm.z));
+  for (const ent of hud.entities) {
+    if (ent.kind === 'landmark') continue;
+    // Far targets stay on the rim, so there is always a direction to follow
+    const pin = ent.kind === 'objective' || ent.kind === 'garage';
+    const x = pin ? Math.max(6, Math.min(size - 6, toX(ent.x))) : toX(ent.x);
+    const y = pin ? Math.max(6, Math.min(size - 6, toY(ent.z))) : toY(ent.z);
+    ctx.fillStyle = ent.kind === 'garage' ? '#5ec8f2' : ent.kind === 'objective' ? '#f5b041' : '#ff4b3a';
+    ctx.strokeStyle = '#10171c';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    if (ent.kind === 'garage') ctx.rect(x - 4, y - 4, 8, 8);
+    else ctx.arc(x, y, ent.kind === 'boss' ? 6 : 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
 export const Hud: React.FC<HudProps> = ({
   hud,
   roads2D,
   riverBands,
+  landmarks,
+  onOpenVendor,
   gitSync,
   onSyncGitHub,
   onOpenGarage,
@@ -79,8 +140,11 @@ export const Hud: React.FC<HudProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const w = canvas.width;
-    const h = canvas.height;
+    const city = hud.mapId === 'downtown_calgary';
+    const ratio = city ? 1 : 2;
+    const w = canvas.width / ratio;
+    const h = canvas.height / ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const baseScale = (w * 0.45) / Math.max(100, hud.worldRadius);
     const scale = baseScale * mapZoom;
     const centerX = mapZoom > 1.05 ? hud.playerX : 0;
@@ -89,6 +153,8 @@ export const Hud: React.FC<HudProps> = ({
     const toY = (wz: number) => h / 2 + (wz - centerZ) * scale;
 
     ctx.clearRect(0, 0, w, h);
+    if (city) drawCityMiniMap(ctx, w, hud, mapZoom, landmarks);
+    else {
     ctx.fillStyle = '#141d24';
     ctx.fillRect(0, 0, w, h);
 
@@ -101,25 +167,6 @@ export const Hud: React.FC<HudProps> = ({
     ctx.fillStyle = 'rgba(72, 152, 184, 0.55)';
     for (const band of riverBands) {
       ctx.fillRect(0, toY(band.z - band.halfWidth), w, band.halfWidth * 2 * scale);
-    }
-
-    if (hud.mapId === 'downtown_calgary') {
-      // Subtle Centre St (x=0) quadrant divider line + crisp NW/NE/SW/SE tags
-      ctx.strokeStyle = 'rgba(232, 155, 60, 0.28)';
-      ctx.setLineDash([2, 2]);
-      ctx.beginPath();
-      ctx.moveTo(toX(0), 0);
-      ctx.lineTo(toX(0), h);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.font = 'bold 9px monospace';
-      ctx.fillStyle = 'rgba(245, 224, 179, 0.62)';
-      ctx.textAlign = 'center';
-      ctx.fillText('NW', toX(-140), toY(-140));
-      ctx.fillText('NE', toX(140), toY(-140));
-      ctx.fillText('SW', toX(-140), toY(140));
-      ctx.fillText('SE', toX(140), toY(140));
     }
 
     ctx.fillStyle = 'rgba(216, 224, 232, 0.36)';
@@ -150,10 +197,13 @@ export const Hud: React.FC<HudProps> = ({
       }
     }
 
-    const px = toX(hud.playerX);
-    const py = toY(hud.playerZ);
+    }
+
+    const px = city ? w / 2 : toX(hud.playerX);
+    const py = city ? h / 2 : toY(hud.playerZ);
     ctx.save();
     ctx.translate(px, py);
+    if (city) ctx.scale(1.4, 1.4);
     ctx.rotate(-hud.playerHeading);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
@@ -164,14 +214,11 @@ export const Hud: React.FC<HudProps> = ({
     ctx.closePath();
     ctx.fill();
     ctx.restore();
-  }, [hud, roads2D, riverBands, mapZoom]);
+  }, [hud, roads2D, riverBands, landmarks, mapZoom]);
 
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
   const showDriftCard = hud.driftScore > 0 && !hud.isOnFoot;
-  const calgaryQuadrant =
-    hud.mapId === 'downtown_calgary'
-      ? `${hud.playerZ < 0 ? 'N' : 'S'}${hud.playerX < 0 ? 'W' : 'E'}`
-      : null;
+  const calgaryQuadrant = hud.quadrant || null;
 
   const onMapDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     dragMapRef.current = {
@@ -402,12 +449,20 @@ export const Hud: React.FC<HudProps> = ({
 
           <canvas
             ref={miniMapRef}
-            width={106}
-            height={106}
+            width={212}
+            height={212}
             onClick={onOpenMap}
-            className="rounded-lg block cursor-pointer"
+            className={`rounded-lg block cursor-pointer ${hud.mapId === 'downtown_calgary' ? 'w-[132px] h-[132px] [@media(max-height:480px)]:w-[72px] [@media(max-height:480px)]:h-[72px]' : 'w-[106px] h-[106px]'}`}
             title="Tap to open World Atlas (M)"
           />
+          {hud.mapId === 'downtown_calgary' && (
+            <div className="w-[132px] [@media(max-height:480px)]:w-[72px] pt-1 leading-tight">
+              <div className="text-[11px] font-bold text-[#f6f3ed] truncate">{hud.street || 'Off street'}</div>
+              <div className="text-[8px] text-[#8fa2af] whitespace-nowrap">
+                © OpenStreetMap<span className="[@media(max-height:480px)]:hidden"> contributors</span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* GTA 5-Star Wanted Level */}
@@ -449,7 +504,7 @@ export const Hud: React.FC<HudProps> = ({
               </button>
             </div>
             <div className="flex items-center justify-between text-[#d6dfe5] mt-0.5 font-mono-num">
-              <span className="truncate mr-1">{hud.activeMission.objective}</span>
+              <span className="mr-1">{hud.activeMission.objective}</span>
               <span className="font-bold text-white shrink-0">
                 {hud.activeMission.progress}/{hud.activeMission.target}
               </span>
@@ -462,6 +517,15 @@ export const Hud: React.FC<HudProps> = ({
           </div>
         )}
 
+        {hud.nearVendor && (
+          <button
+            type="button"
+            onClick={onOpenVendor}
+            className="pointer-events-auto self-start px-3 py-1.5 rounded-lg bg-[#f5b041] text-[#11171c] text-xs font-bold cursor-pointer"
+          >
+            {hud.nearVendor.icon} {hud.nearVendor.name} [E]
+          </button>
+        )}
         {hud.isOnFoot && hud.nearVehicle && (
           <button
             type="button"
