@@ -51,6 +51,8 @@ import {
   WeaponId,
 } from '../game/types';
 
+import { Showroom } from './Showroom';
+
 interface GarageModalProps {
   save: SaveData;
   activeTab: GarageTab;
@@ -270,6 +272,10 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto alpine-scroll p-6">
+          {(activeTab === 'vehicles' || activeTab === 'weapons' || activeTab === 'marketplace') && (
+            <Showroom set={activeTab === 'vehicles' ? 'garage' : activeTab === 'weapons' ? 'weapons' : 'market'} save={save} />
+          )}
+
           {/* TAB 1: VEHICLES & PAINT */}
           {activeTab === 'vehicles' && (
             <div className="space-y-6">

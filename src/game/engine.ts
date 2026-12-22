@@ -1,5 +1,8 @@
 import { createStreetVehicle, pickStreetVehicle } from './streetFleet';
 import * as THREE from 'three';
+import skyUrl from '../assets/downtown/sky-evening.webp';
+import { allSurfaces } from './gear';
+import { createViewModel } from './weaponModels';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AlpineAudioSynth } from './audio';
 import {
@@ -90,6 +93,8 @@ interface Projectile {
   y: number;
   z: number;
   vx: number;
+  /** Climb; only aimed shots have one. */
+  vy?: number;
   vz: number;
   damage: number;
   splashRadius: number;
@@ -156,6 +161,22 @@ const _vecA = new THREE.Vector3();
 const _vecB = new THREE.Vector3();
 const _colorTmp = new THREE.Color();
 
+/** First-person hold per weapon: hip x, y, z; aimed y, z; aimed field of view. */
+const VIEW: Record<OnFootWeaponId, [number, number, number, number, number, number]> = {
+  baretta9: [0.1, -0.13, -0.42, -0.0655, -0.4, 55],
+  glizzy19: [0.1, -0.13, -0.42, -0.069, -0.4, 55],
+  mozzburg300: [0.12, -0.16, -0.36, -0.094, -0.3, 52],
+  mini14_223: [0.12, -0.17, -0.36, -0.1065, -0.28, 45],
+  black_draco_762: [0.12, -0.17, -0.36, -0.1125, -0.3, 45],
+  stampede_3030: [0.12, -0.15, -0.34, -0.092, -0.3, 45],
+  winchesstar300: [0.12, -0.17, -0.34, -0.19, -0.3, 20],
+  rpeeg: [0.15, -0.2, -0.3, -0.17, -0.3, 45],
+};
+/** Height above which a shot passes over. */
+const ENEMY_TOP = { convoy: 3.4, interceptor: 2.6, drone: 4.2, jammer: 9, boss: 6 };
+/** Lines up the sun in the sky picture with the downtown sunlight. */
+const SUN_TURN = -Math.atan2(51, 72);
+
 export class ChinookGameEngine {
   private container: HTMLElement;
   private callbacks: EngineCallbacks;
@@ -198,7 +219,44 @@ export class ChinookGameEngine {
   private dodgeVelZ = 0;
 
   // GTA Camera Mode & Wanted Police Chase State
-  private cameraMode: CameraViewMode = 'chase';
+  /** Each has its own view: the car starts in the chase view, a person on foot in first person. */
+  private carView: CameraViewMode = 'chase';
+  private footView: CameraViewMode = 'hood';
+  private get cameraMode(): CameraViewMode {
+    return this.isOnFoot ? this.footView : this.carView;
+  }
+  private set cameraMode(view: CameraViewMode) {
+    if (this.isOnFoot) this.footView = view;
+    else this.carView = view;
+  }
+  // First person
+  private aimPitch = 0;
+  private aiming = false;
+  private aimBlend = 0;
+  private recoil = 0;
+  private lookPointer: { id: number; x: number; y: number } | null = null;
+  private lockRefused = false;
+  private readonly viewScene = new THREE.Scene();
+  private readonly viewCamera = new THREE.PerspectiveCamera(50, 1, 0.02, 6);
+  private viewModel: { id: OnFootWeaponId; group: THREE.Group; muzzle: THREE.Object3D } | null = null;
+  private readonly scopeView = new THREE.Group();
+  private readonly muzzleFlash = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.035, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
+  );
+  // Shared by every tracer, spark and skid mark of a colour, so firing allocates no materials
+  private readonly flatMats = new Map<number, THREE.MeshBasicMaterial>();
+  private readonly skidMat = new THREE.MeshBasicMaterial({ color: 0x161b20, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  // Render resolution follows the frame rate
+  private resolution = 1;
+  private frameCount = 0;
+  private frameTime = 0;
+  private raiseAfter = 0;
+  private aimFov = 68;
+  private footSpeed = 0;
+  private roomEnv!: THREE.Texture;
+  private skyEnv: THREE.Texture | null = null;
+  private skyMap: THREE.Texture | null = null;
   private camFollowYaw = -Math.PI / 2;
   private camLookX = 0;
   private camLookY = 1.4;
@@ -305,10 +363,10 @@ export class ChinookGameEngine {
   private disposed = false;
 
   // Shared particle & projectile geometries
-  private particleGeo = new THREE.BoxGeometry(0.45, 0.45, 0.45);
+  private particleGeo = new THREE.OctahedronGeometry(0.16, 0);
   private skidGeo = new THREE.PlaneGeometry(0.42, 1.35);
-  private projectileGeo = new THREE.SphereGeometry(0.26, 8, 8);
-  private railGeo = new THREE.BoxGeometry(0.24, 0.24, 2.2);
+  private projectileGeo = new THREE.CapsuleGeometry(0.035, 0.9, 3, 8).rotateX(Math.PI / 2);
+  private railGeo = new THREE.CapsuleGeometry(0.05, 2.2, 3, 8).rotateX(Math.PI / 2);
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
     this.container = container;
@@ -337,7 +395,7 @@ export class ChinookGameEngine {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
 
     container.innerHTML = '';
@@ -350,7 +408,8 @@ export class ChinookGameEngine {
 
     // Studio RoomEnvironment reflection map via PMREMGenerator on every device
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.roomEnv;
     pmrem.dispose();
 
     // Crisp low-FOV isometric perspective camera
@@ -372,7 +431,7 @@ export class ChinookGameEngine {
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 190;
+    this.sunLight.shadow.camera.far = 700;
     this.sunLight.shadow.bias = -0.0005;
     this.sunLight.shadow.normalBias = 0.03;
     this.scene.add(this.sunLight);
@@ -383,6 +442,22 @@ export class ChinookGameEngine {
     this.scene.add(this.rimLight);
 
     this.textures = createProceduralTextures(this.renderer);
+
+    // The weapon in first person is drawn over the finished picture with its own camera, so it never pokes through walls
+    const viewSun = new THREE.DirectionalLight(0xffe0b0, 2.2);
+    viewSun.position.set(-2, 3, 1.5);
+    this.muzzleFlash.visible = false;
+    // Telescopic sight: black round the eyepiece, with fine cross hairs
+    const black = new THREE.MeshBasicMaterial({ color: 0x000000, depthTest: false });
+    const eyepiece = new THREE.Mesh(new THREE.RingGeometry(0.044, 1, 64), black);
+    this.scopeView.add(eyepiece, new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.0002), black), new THREE.Mesh(new THREE.PlaneGeometry(0.0002, 0.09), black));
+    this.scopeView.position.z = -0.11;
+    this.scopeView.visible = false;
+    this.viewCamera.add(this.scopeView);
+    this.viewScene.add(viewSun, new THREE.HemisphereLight(0xbcd4ee, 0x5a4a3a, 0.7), this.viewCamera);
+    this.viewScene.environment = this.roomEnv;
+    this.loadSky();
+    for (const m of allSurfaces()) for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) this.preload(t);
 
     // Build floating golden waypoint beacon & vehicle compass pointer
     this.objectiveBeacon = this.createObjectiveBeacon();
@@ -421,6 +496,7 @@ export class ChinookGameEngine {
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
     this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
     window.addEventListener('pointercancel', this.handlePointerUp);
@@ -771,9 +847,11 @@ export class ChinookGameEngine {
     this.camFollowYaw = this.getActivePlayerHeading();
     const label =
       this.cameraMode === 'chase'
-        ? 'Camera: Follow Vehicle View (C)'
+        ? 'Camera: Follow View (C)'
         : this.cameraMode === 'hood'
-          ? 'Camera: Hood / Driver View (C)'
+          ? this.isOnFoot
+            ? 'First Person: mouse or drag to look, right-click to aim (C)'
+            : 'Camera: Hood / Driver View (C)'
           : 'Camera: Classic Isometric View (C)';
     this.showToast(label, 'info');
     this.emitHud();
@@ -1423,6 +1501,13 @@ export class ChinookGameEngine {
 
     if (this.builtMap) {
       this.scene.remove(this.builtMap.root);
+      // Free the old map's memory. Anything shared with the next map is simply uploaded again.
+      this.builtMap.root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        for (const m of ([] as THREE.Material[]).concat(o.material)) m.dispose();
+        if (o instanceof THREE.InstancedMesh) o.dispose();
+      });
     }
 
     const info = getMapInfo(mapId);
@@ -1434,6 +1519,20 @@ export class ChinookGameEngine {
 
     this.builtMap = buildCalgaryMap(mapId, this.textures);
     this.scene.add(this.builtMap.root);
+    this.applySky();
+    if (this.builtMap.city) {
+      // Golden hour
+      this.sunLight.color.setHex(0xffb870);
+      this.hemiLight.color.setHex(0xffe0c4);
+      this.hemiLight.groundColor.setHex(0x7a6552);
+      this.scene.fog = new THREE.FogExp2(0xb9a79b, info.fogDensity);
+    }
+    const reach = this.builtMap.city ? 110 : 62;
+    const lens = this.sunLight.shadow.camera;
+    [lens.left, lens.right, lens.top, lens.bottom] = [-reach, reach, reach, -reach];
+    lens.updateProjectionMatrix();
+    this.sunLight.intensity = this.builtMap.city ? 5.2 : 1.85;
+    this.hemiLight.intensity = this.builtMap.city ? 0.55 : 0.95;
     this.spawnAmbientTraffic();
     this.camera.far = this.builtMap.city ? 7000 : 1200;
     this.camera.updateProjectionMatrix();
@@ -1450,14 +1549,118 @@ export class ChinookGameEngine {
       }
       const fx = -Math.sin(this.physics.heading);
       const fz = -Math.cos(this.physics.heading);
-      this.camera.position.set(this.physics.x - fx * 17.5, 7.6, this.physics.z - fz * 17.5);
+      this.camera.position.set(this.physics.x - fx * 11, 4, this.physics.z - fz * 11);
       this.camera.lookAt(this.physics.x + fx * 6, 1.4, this.physics.z + fz * 6);
     }
+  }
+
+  /** Uploads a texture as soon as it arrives, so nothing stalls or flashes black the first time it is seen. */
+  private preload(t: THREE.Texture): void {
+    const ready = () => !this.disposed && this.renderer.initTexture(t);
+    const wait = () => (this.disposed ? undefined : (t.image as { width?: number } | null)?.width ? ready() : window.setTimeout(wait, 120));
+    wait();
+  }
+
+  private loadSky(): void {
+    new THREE.TextureLoader().load(skyUrl, (t) => {
+      if (this.disposed) return t.dispose();
+      t.mapping = THREE.EquirectangularReflectionMapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.skyEnv = pmrem.fromEquirectangular(t).texture;
+      pmrem.dispose();
+      this.skyMap = t;
+      this.applySky();
+    });
+  }
+
+  /** Downtown has a real evening sky, which also lights and reflects in the paintwork. */
+  private applySky(): void {
+    const city = !!this.builtMap?.city && !!this.skyMap;
+    if (city) this.scene.background = this.skyMap;
+    this.scene.environment = this.viewScene.environment = city ? this.skyEnv : this.roomEnv;
+    this.scene.environmentIntensity = city ? 1.15 : 1;
+    this.viewScene.environmentIntensity = city ? 1.7 : 1;
+    // Turn the sky so its sun sits where the sunlight comes from
+    this.scene.backgroundRotation.y = this.scene.environmentRotation.y = this.viewScene.environmentRotation.y = SUN_TURN;
+  }
+
+  private flatMat(color: number): THREE.MeshBasicMaterial {
+    let m = this.flatMats.get(color);
+    if (!m) this.flatMats.set(color, (m = new THREE.MeshBasicMaterial({ color })));
+    return m;
+  }
+
+  private get firstPerson(): boolean {
+    return this.isOnFoot && this.cameraMode === 'hood' && !this.photoMode;
+  }
+
+  private look(dx: number, dy: number, perPixel: number): void {
+    const k = perPixel * (this.aiming ? 0.5 : 1);
+    this.footHeading -= dx * k;
+    this.aimPitch = Math.max(-1.1, Math.min(1.1, this.aimPitch - dy * k));
+  }
+
+  /** Lowers the render resolution when frames run late and raises it again once they have been on time for a while. */
+  private adaptResolution(rawDt: number): void {
+    if (this.isSoftwareGl || this.photoMode || rawDt > 0.25) return;
+    this.frameTime += rawDt;
+    if (++this.frameCount < 60) return;
+    const average = this.frameTime / this.frameCount;
+    this.frameCount = this.frameTime = 0;
+    const now = performance.now();
+    if (average > 1 / 48 && this.resolution > 0.5) {
+      this.resolution = Math.max(0.5, this.resolution * 0.85);
+      this.raiseAfter = now + 25000;
+    } else if (average < 1 / 57 && this.resolution < 1 && now > this.raiseAfter) {
+      this.resolution = Math.min(1, this.resolution / 0.85);
+      this.raiseAfter = now + 25000;
+    } else return;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * this.resolution);
+  }
+
+  private drawViewModel(dt: number): void {
+    const id = this.save.equippedOnFootWeapon;
+    if (this.viewModel?.id !== id) {
+      if (this.viewModel) this.viewScene.remove(this.viewModel.group);
+      this.viewModel = { id, ...createViewModel(id) };
+      this.viewModel.group.traverse((o) => (o.frustumCulled = false));
+      this.viewModel.muzzle.add(this.muzzleFlash);
+      this.viewScene.add(this.viewModel.group);
+    }
+    const { group } = this.viewModel;
+    const [hipX, hipY, hipZ, sightY, sightZ, fov] = VIEW[id];
+    this.aimBlend += ((this.aiming && this.reloadTimer <= 0 ? 1 : 0) - this.aimBlend) * (1 - Math.exp(-14 * dt));
+    this.recoil *= Math.exp(-13 * dt);
+    const a = this.aimBlend;
+    const bob = (1 - a * 0.85) * Math.min(1, this.footSpeed / 8);
+    const lower = this.reloadTimer > 0 ? Math.sin(Math.min(1, this.reloadTimer * 3) * Math.PI * 0.5) : 0;
+    group.position.set(
+      hipX * (1 - a) + Math.cos(this.footWalkPhase) * 0.012 * bob,
+      hipY * (1 - a) + sightY * a - Math.abs(Math.sin(this.footWalkPhase)) * 0.012 * bob - lower * 0.16,
+      hipZ * (1 - a) + sightZ * a + this.recoil * 0.06,
+    );
+    group.rotation.set(this.recoil * 0.12 - lower * 0.6, (1 - a) * 0.035, lower * 0.35);
+    this.scopeView.visible = id === 'winchesstar300' && a > 0.8;
+    group.visible = !this.scopeView.visible;
+    this.muzzleFlash.visible = this.recoil > 0.55;
+    this.muzzleFlash.rotation.z = this.recoil * 40;
+    this.muzzleFlash.scale.setScalar(0.7 + this.recoil);
+    if (this.viewCamera.aspect !== this.camera.aspect) {
+      this.viewCamera.aspect = this.camera.aspect;
+      this.viewCamera.updateProjectionMatrix();
+    }
+    this.aimFov = 68 + (fov - 68) * a;
+    this.renderer.autoClear = false;
+    this.renderer.clearDepth();
+    this.renderer.render(this.viewScene, this.viewCamera);
+    this.renderer.autoClear = true;
   }
 
   private rebuildPlayerVehicle(): void {
     if (this.vehicleRig) {
       this.scene.remove(this.vehicleRig.root);
+      this.vehicleRig.dispose();
     }
     const spec = getVehicleSpec(this.save.equippedVehicle);
     const paint = this.save.vehiclePaint[this.save.equippedVehicle] ?? spec.defaultColor;
@@ -1465,6 +1668,12 @@ export class ChinookGameEngine {
     this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
     this.vehicleRig.root.rotation.y = this.physics.heading;
     this.scene.add(this.vehicleRig.root);
+  }
+
+  private placeSun(x: number, z: number): void {
+    // Lower in the sky downtown, for long evening shadows
+    if (this.builtMap.city) this.sunLight.position.set(x + 288, 184, z + 204); // far back, so tall towers still cast
+    else this.sunLight.position.set(x + 45, 72, z + 32);
   }
 
   private rebuildOnFootRig(): void {
@@ -1620,7 +1829,7 @@ export class ChinookGameEngine {
     this.compassArrow.visible = false;
 
     for (const e of this.enemies) {
-      this.scene.remove(e.bundle.group);
+      this.removeEnemy(e);
     }
     this.enemies = [];
 
@@ -1722,7 +1931,7 @@ export class ChinookGameEngine {
 
     const col = new THREE.Color(weapon.color).getHex();
     const isRail = weapon.id === 'rail_slug';
-    const mat = new THREE.MeshBasicMaterial({ color: col });
+    const mat = this.flatMat(col);
     const mesh = new THREE.Mesh(isRail ? this.railGeo : this.projectileGeo, mat);
     mesh.position.copy(_vecA);
     mesh.rotation.y = worldAngle;
@@ -1764,7 +1973,7 @@ export class ChinookGameEngine {
     const cap = this.isSoftwareGl ? 60 : 160;
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= cap) break;
-      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92 });
+      const mat = this.flatMat(colorHex);
       const mesh = new THREE.Mesh(this.particleGeo, mat);
       mesh.position.set(x, y, z);
       mesh.scale.setScalar(scale);
@@ -1798,15 +2007,7 @@ export class ChinookGameEngine {
         const oldest = this.skidMarks.shift();
         if (oldest) this.scene.remove(oldest.mesh);
       }
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0x161b20,
-        transparent: true,
-        opacity: Math.min(0.55, 0.25 + intensity * 0.3),
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-      });
-      const mesh = new THREE.Mesh(this.skidGeo, mat);
+      const mesh = new THREE.Mesh(this.skidGeo, this.skidMat);
       mesh.rotation.x = -Math.PI / 2;
       mesh.rotation.z = this.physics.heading;
       mesh.position.set(
@@ -1831,6 +2032,15 @@ export class ChinookGameEngine {
     );
   }
 
+  private removeEnemy(e: ActiveEnemy): void {
+    this.scene.remove(e.bundle.group);
+    e.bundle.bodyMat.dispose();
+    for (const m of [e.bundle.telegraphRing, e.bundle.hpBarFill]) {
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
+  }
+
   private damageEnemy(enemy: ActiveEnemy, amount: number, slowSec: number): void {
     enemy.hp -= amount;
     enemy.hitFlashTimer = 0.1;
@@ -1843,7 +2053,7 @@ export class ChinookGameEngine {
     enemy.bundle.hpBarFill.scale.x = ratio;
 
     if (enemy.hp <= 0) {
-      this.scene.remove(enemy.bundle.group);
+      this.removeEnemy(enemy);
       this.spawnBurst(enemy.x, 1.8, enemy.z, 0xff7b29, enemy.kind === 'boss' ? 24 : 14, 18, 0.72, 1.6);
       this.spawnBurst(enemy.x, 2.2, enemy.z, 0xffe094, 8, 12, 0.45, 1.1);
       this.audio.playExplosion(enemy.kind === 'boss');
@@ -1872,6 +2082,13 @@ export class ChinookGameEngine {
     }
   }
 
+  /** Whether a target is close enough to the crosshair for a little aim help. */
+  private nearSights(t: { x: number; z: number }, distance: number): boolean {
+    let off = Math.atan2(-(t.x - this.footX), -(t.z - this.footZ)) - this.footHeading;
+    off = Math.atan2(Math.sin(off), Math.cos(off));
+    return Math.abs(off) * distance < 2.2;
+  }
+
   private fireOnFootWeapon(): void {
     if (this.onFootFireCooldown > 0 || this.reloadTimer > 0 || this.isWrecked) return;
     const spec = getOnFootWeaponSpec(this.save.equippedOnFootWeapon);
@@ -1884,14 +2101,15 @@ export class ChinookGameEngine {
     this.onFootAmmoMap[spec.id] = ammo - 1;
     this.onFootFireCooldown = spec.fireInterval;
 
-    // Auto-face nearest hostile target (enemy, police, or barricade) within weapon range
+    // Auto-face the nearest hostile target; in first person only help when the sights are almost on it
+    const fps = this.firstPerson;
     let aimYaw = this.footHeading;
     let bestD = spec.range + 6;
     let tx: number | null = null;
     let tz: number | null = null;
     for (const e of this.enemies) {
       const d = Math.hypot(e.x - this.footX, e.z - this.footZ);
-      if (d < bestD) {
+      if (d < bestD && (!fps || this.nearSights(e, d))) {
         bestD = d;
         tx = e.x;
         tz = e.z;
@@ -1900,7 +2118,7 @@ export class ChinookGameEngine {
     for (const tc of this.trafficCars) {
       if (!tc.isPolice) continue;
       const d = Math.hypot(tc.x - this.footX, tc.z - this.footZ);
-      if (d < bestD) {
+      if (d < bestD && (!fps || this.nearSights(tc, d))) {
         bestD = d;
         tx = tc.x;
         tz = tc.z;
@@ -1909,7 +2127,7 @@ export class ChinookGameEngine {
     if (tx === null) {
       for (const b of this.barricades) {
         const d = Math.hypot(b.x - this.footX, b.z - this.footZ);
-        if (d < bestD) {
+        if (d < bestD && (!fps || this.nearSights(b, d))) {
           bestD = d;
           tx = b.x;
           tz = b.z;
@@ -1918,11 +2136,24 @@ export class ChinookGameEngine {
     }
     if (tx !== null && tz !== null) {
       aimYaw = Math.atan2(-(tx - this.footX), -(tz - this.footZ));
-      this.footHeading = aimYaw;
-      this.onFootRig.root.rotation.y = aimYaw;
+      if (!fps) this.footHeading = this.onFootRig.root.rotation.y = aimYaw;
     }
 
-    this.onFootRig.muzzlePoint.getWorldPosition(_vecA);
+    let climb = 0;
+    if (fps && this.viewModel) {
+      // Start at the drawn muzzle and meet the crosshair 45 m out
+      this.viewModel.muzzle.getWorldPosition(_vecA);
+      _vecA.z = Math.min(_vecA.z, -0.9);
+      this.camera.localToWorld(_vecA);
+      const reach = Math.min(45, bestD);
+      const eye = this.camera.position;
+      const flat = Math.cos(this.aimPitch) * reach;
+      const [tX, tY, tZ] = [eye.x - Math.sin(aimYaw) * flat, eye.y + Math.sin(this.aimPitch) * reach, eye.z - Math.cos(aimYaw) * flat];
+      aimYaw = Math.atan2(-(tX - _vecA.x), -(tZ - _vecA.z));
+      climb = (tY - _vecA.y) / Math.max(1, Math.hypot(tX - _vecA.x, tZ - _vecA.z));
+      this.aimPitch += spec.pellets > 1 || spec.id === 'winchesstar300' ? 0.03 : 0.008;
+    } else this.onFootRig.muzzlePoint.getWorldPosition(_vecA);
+    this.recoil = 1;
     const col = new THREE.Color(spec.color).getHex();
     // Scale WEAPONS-SPECS.md HP card damage (9..17) smoothly to vehicle/boss HP pool
     const dmgScale = spec.ignoresArmour ? 3.2 : 2.3;
@@ -1934,14 +2165,14 @@ export class ChinookGameEngine {
       const dirX = -Math.sin(a);
       const dirZ = -Math.cos(a);
 
-      const mat = new THREE.MeshBasicMaterial({ color: col });
+      const mat = this.flatMat(col);
       const geo =
         spec.id === 'rpeeg' || spec.id === 'winchesstar300' || spec.id === 'stampede_3030'
           ? this.railGeo
           : this.projectileGeo;
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.copy(_vecA);
-      mesh.rotation.y = a;
+      mesh.rotation.set(Math.atan(climb), a, 0, 'YXZ');
       if (spec.id === 'rpeeg') {
         mesh.scale.setScalar(1.35);
       }
@@ -1954,6 +2185,7 @@ export class ChinookGameEngine {
         z: _vecA.z,
         vx: dirX * spec.projectileSpeed,
         vz: dirZ * spec.projectileSpeed,
+        vy: climb * spec.projectileSpeed,
         damage: dmgPerPellet,
         splashRadius: spec.splashRadius,
         slowDuration: 0,
@@ -1963,10 +2195,10 @@ export class ChinookGameEngine {
       });
     }
 
-    this.spawnBurst(_vecA.x, _vecA.y, _vecA.z, col, spec.id === 'rpeeg' ? 8 : 4, 8, 0.22);
+    if (!fps) this.spawnBurst(_vecA.x, _vecA.y, _vecA.z, col, spec.id === 'rpeeg' ? 8 : 4, 8, 0.22);
     this.audio.playOnFootWeapon(spec.id);
     if (spec.id === 'rpeeg' || spec.id === 'mozzburg300' || spec.id === 'winchesstar300') {
-      this.shakeIntensity = Math.max(this.shakeIntensity, spec.id === 'rpeeg' ? 0.52 : 0.24);
+      this.shakeIntensity = Math.max(this.shakeIntensity, (spec.id === 'rpeeg' ? 0.52 : 0.24) * (fps ? 0.3 : 1));
     }
 
     // Auto-reload when magazine hits 0
@@ -2009,12 +2241,16 @@ export class ChinookGameEngine {
     this.lastTimestamp = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
+    this.adaptResolution(rawDt);
+    if (document.pointerLockElement === this.renderer.domElement && (!this.firstPerson || this.paused || this.mode !== 'playing')) document.exitPointerLock();
+    if (!this.firstPerson) this.aiming = false;
     this.updateScene(dt);
     if (this.photoMode) {
       this.photoPipeline.applySettings(this.photoSettings, performance.now() * 0.001);
       this.photoPipeline.render();
     } else {
       this.renderer.render(this.scene, this.camera);
+      if (this.firstPerson && this.mode === 'playing' && !this.isWrecked) this.drawViewModel(dt);
     }
 
     if (this.isSoftwareGl) {
@@ -2049,7 +2285,7 @@ export class ChinookGameEngine {
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(this.curPhotoTargetX, this.curPhotoTargetY, this.curPhotoTargetZ);
     // Keep shadow frustum sharp around the photo focal target
-    this.sunLight.position.set(this.curPhotoTargetX + 45, 72, this.curPhotoTargetZ + 32);
+    this.placeSun(this.curPhotoTargetX, this.curPhotoTargetZ);
     this.sunLight.target.position.set(this.curPhotoTargetX, 0, this.curPhotoTargetZ);
   }
 
@@ -2347,8 +2583,8 @@ export class ChinookGameEngine {
 
     if (this.cameraMode === 'chase') {
       // Dynamic GTA 3D behind-the-vehicle follow camera with speed pull-back & drift swing
-      const backDist = this.isOnFoot ? 9.8 : 15.2 + speedRatio * 3.6 + (isBoosting ? 2.1 : 0);
-      const camH = this.isOnFoot ? 5.2 : 6.6 + speedRatio * 1.1;
+      const backDist = this.isOnFoot ? 5.4 : 10.2 + speedRatio * 2.8 + (isBoosting ? 1.6 : 0);
+      const camH = this.isOnFoot ? 2.7 : 3.7 + speedRatio * 0.7;
       const fx = -Math.sin(this.camFollowYaw);
       const fz = -Math.cos(this.camFollowYaw);
       const rightX = Math.cos(this.camFollowYaw);
@@ -2367,32 +2603,32 @@ export class ChinookGameEngine {
       // Driver hood / bumper view (tight over-the-shoulder tactical aim when on foot)
       const fx = -Math.sin(activeHeading);
       const fz = -Math.cos(activeHeading);
-      const rightX = Math.cos(activeHeading);
-      const rightZ = -Math.sin(activeHeading);
       if (this.isOnFoot) {
-        desiredCamX = activeX - fx * 4.4 + rightX * 0.85;
-        desiredCamY = 2.65;
-        desiredCamZ = activeZ - fz * 4.4 + rightZ * 0.85;
-        desiredLookX = activeX + fx * 12;
-        desiredLookY = 1.65;
-        desiredLookZ = activeZ + fz * 12;
-        targetFov = 54;
+        desiredCamX = activeX;
+        desiredCamY = 1.68 + Math.sin(this.footWalkPhase * 2) * 0.02 * Math.min(1, this.footSpeed / 8);
+        desiredCamZ = activeZ;
+        const flat = Math.cos(this.aimPitch) * 12;
+        desiredLookX = activeX + fx * flat;
+        desiredLookY = desiredCamY + Math.sin(this.aimPitch) * 12;
+        desiredLookZ = activeZ + fz * flat;
+        targetFov = this.aimFov;
       } else {
-        desiredCamX = activeX + fx * 0.7;
-        desiredCamY = 2.15;
-        desiredCamZ = activeZ + fz * 0.7;
+        desiredCamX = activeX + fx * this.vehicleRig.hood.ahead;
+        desiredCamY = this.vehicleRig.hood.y;
+        desiredCamZ = activeZ + fz * this.vehicleRig.hood.ahead;
         desiredLookX = activeX + fx * 26;
         desiredLookY = 1.55;
         desiredLookZ = activeZ + fz * 26;
         targetFov = 60 + speedRatio * 8 + (isBoosting ? 8 : 0);
       }
-      posLambda = 22;
+      // Locked to the head or the bonnet, with no lag
+      posLambda = 1000;
     } else {
       // Classic overhead diagonal isometric camera
       const leadX = this.isOnFoot ? 0 : this.physics.vx * 0.34;
       const leadZ = this.isOnFoot ? 0 : this.physics.vz * 0.34;
-      const isoDist = this.isOnFoot ? 21 : 36;
-      const isoH = this.isOnFoot ? 21 : 34 + (isBoosting ? 1.8 : 0);
+      const isoDist = this.isOnFoot ? 17 : 32;
+      const isoH = this.isOnFoot ? 17 : 30 + (isBoosting ? 1.8 : 0);
       desiredCamX = activeX + leadX + isoDist;
       desiredCamY = isoH;
       desiredCamZ = activeZ + leadZ + isoDist;
@@ -2407,7 +2643,13 @@ export class ChinookGameEngine {
     this.camera.position.y += (desiredCamY - this.camera.position.y) * posDamp;
     this.camera.position.z += (desiredCamZ - this.camera.position.z) * posDamp;
 
-    const lookDamp = 1 - Math.exp(-12 * dt);
+    const lookDamp = this.cameraMode === 'hood' ? 1 : 1 - Math.exp(-12 * dt);
+    this.onFootRig.root.visible = this.isOnFoot && !this.firstPerson;
+    const near = this.cameraMode === 'hood' ? 0.25 : 1;
+    if (this.camera.near !== near) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
     this.camLookX += (desiredLookX - this.camLookX) * lookDamp;
     this.camLookY += (desiredLookY - this.camLookY) * lookDamp;
     this.camLookZ += (desiredLookZ - this.camLookZ) * lookDamp;
@@ -2430,7 +2672,7 @@ export class ChinookGameEngine {
     this.camera.lookAt(this.camLookX + shakeX, this.camLookY + shakeY, this.camLookZ);
 
     // Keep tight shadow frustum centered around active player
-    this.sunLight.position.set(activeX + 45, 72, activeZ + 32);
+    this.placeSun(activeX, activeZ);
     this.sunLight.target.position.set(activeX, 0, activeZ);
     this.builtMap.update?.(this.camera, activeX, activeZ, this.cameraMode === 'hood' ? 0 : this.cameraMode === 'iso' ? 11 : 5);
 
@@ -2462,7 +2704,15 @@ export class ChinookGameEngine {
 
     let moveX = 0;
     let moveZ = 0;
-    if (this.cameraMode !== 'iso') {
+    if (this.cameraMode === 'hood') {
+      // First person: walk and sidestep where you look; the arrow keys turn for players without a mouse
+      const turn = (this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('ArrowLeft') ? 1 : 0);
+      this.footHeading -= turn * 2.4 * dt;
+      const step = turn ? 0 : rightInput;
+      const [sin, cos] = [Math.sin(this.footHeading), Math.cos(this.footHeading)];
+      moveX = -sin * forwardInput + cos * step;
+      moveZ = -cos * forwardInput - sin * step;
+    } else if (this.cameraMode !== 'iso') {
       // Turn & walk relative to character facing in Follow & Hood views
       if (Math.abs(rightInput) > 0.08) {
         this.footHeading -= rightInput * 3.1 * dt;
@@ -2557,12 +2807,12 @@ export class ChinookGameEngine {
       const swing = Math.sin(this.footWalkPhase) * 0.62;
       this.onFootRig.leftLeg.rotation.x = swing;
       this.onFootRig.rightLeg.rotation.x = -swing;
-      this.onFootRig.leftArm.rotation.x = -swing * 0.7;
-      this.onFootRig.bodyPivot.position.y = Math.abs(Math.sin(this.footWalkPhase)) * 0.1;
+      this.onFootRig.bodyPivot.position.y = Math.abs(Math.sin(this.footWalkPhase)) * 0.045;
+      this.footSpeed = moveSpeed;
     } else {
+      this.footSpeed = 0;
       this.onFootRig.leftLeg.rotation.x *= Math.exp(-10 * dt);
       this.onFootRig.rightLeg.rotation.x *= Math.exp(-10 * dt);
-      this.onFootRig.leftArm.rotation.x *= Math.exp(-10 * dt);
       this.onFootRig.bodyPivot.position.y *= Math.exp(-10 * dt);
     }
 
@@ -2646,7 +2896,7 @@ export class ChinookGameEngine {
           tc.fireCooldown -= dt;
           if (tc.fireCooldown <= 0) {
             tc.fireCooldown = Math.max(1.1, 2.3 - this.wantedLevel * 0.22);
-            const mat = new THREE.MeshBasicMaterial({ color: 0x5ec8f2 });
+            const mat = this.flatMat(0x5ec8f2);
             const mesh = new THREE.Mesh(this.projectileGeo, mat);
             mesh.position.set(tc.x, 1.5, tc.z);
             this.scene.add(mesh);
@@ -2901,10 +3151,11 @@ export class ChinookGameEngine {
       const a = baseAngle + offset;
       const vx = Math.sin(a) * (isBoss ? 46 : 42);
       const vz = Math.cos(a) * (isBoss ? 46 : 42);
-      const mat = new THREE.MeshBasicMaterial({ color: 0xff4b3a });
+      const mat = this.flatMat(0xff4b3a);
       const mesh = new THREE.Mesh(this.projectileGeo, mat);
-      mesh.scale.setScalar(isBoss ? 1.45 : 1.05);
+      mesh.scale.setScalar(isBoss ? 2.4 : 1.6);
       mesh.position.set(e.x, 1.8, e.z);
+      mesh.rotation.y = a;
       this.scene.add(mesh);
       this.projectiles.push({
         mesh,
@@ -2929,14 +3180,15 @@ export class ChinookGameEngine {
       p.life -= dt;
       p.x += p.vx * dt;
       p.z += p.vz * dt;
+      p.y += (p.vy ?? 0) * dt;
       p.mesh.position.set(p.x, p.y, p.z);
 
-      let remove = p.life <= 0 || !!this.builtMap.city?.inBuilding(p.x, p.z);
+      let remove = p.life <= 0 || p.y < 0 || !!this.builtMap.city?.inBuilding(p.x, p.z);
 
       if (!remove && p.fromPlayer) {
         // Check enemy hits
         for (const e of this.enemies) {
-          if (e.hp <= 0) continue;
+          if (e.hp <= 0 || p.y > ENEMY_TOP[e.kind]) continue;
           if (Math.hypot(e.x - p.x, e.z - p.z) < e.radius + 0.8) {
             if (p.splashRadius > 0) {
               this.spawnBurst(p.x, 1.4, p.z, p.color, 12, 14, 0.48, 1.3);
@@ -2958,7 +3210,7 @@ export class ChinookGameEngine {
         // Check traffic & police cruiser hits
         if (!remove) {
           for (const tc of this.trafficCars) {
-            if (tc.hp <= 0) continue;
+            if (tc.hp <= 0 || p.y > 3) continue;
             if (Math.hypot(tc.x - p.x, tc.z - p.z) < 2.6) {
               tc.hp -= p.damage;
               this.spawnBurst(p.x, 1.3, p.z, p.color, 6, 10, 0.28, 0.85);
@@ -3087,7 +3339,6 @@ export class ChinookGameEngine {
       pt.life -= dt;
       if (pt.life <= 0) {
         this.scene.remove(pt.mesh);
-        (pt.mesh.material as THREE.Material).dispose();
         this.particles.splice(i, 1);
         continue;
       }
@@ -3098,7 +3349,6 @@ export class ChinookGameEngine {
       const t = 1 - pt.life / pt.maxLife;
       const s = pt.scaleStart + (pt.scaleEnd - pt.scaleStart) * t;
       pt.mesh.scale.setScalar(s);
-      (pt.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
     }
 
     for (let i = this.skidMarks.length - 1; i >= 0; i--) {
@@ -3106,10 +3356,9 @@ export class ChinookGameEngine {
       s.life -= dt;
       if (s.life <= 0) {
         this.scene.remove(s.mesh);
-        (s.mesh.material as THREE.Material).dispose();
         this.skidMarks.splice(i, 1);
       } else if (s.life < 1.2) {
-        (s.mesh.material as THREE.MeshBasicMaterial).opacity = (s.life / 1.2) * 0.4;
+        s.mesh.scale.x = s.life / 1.2;
       }
     }
   }
@@ -3134,6 +3383,7 @@ export class ChinookGameEngine {
       this.compassArrow.position.set(px, 0.2, pz);
       const yaw = Math.atan2(-(aim[0] - px), -(aim[1] - pz));
       this.compassArrow.rotation.y = yaw;
+      if (this.firstPerson) this.compassArrow.position.set(px - Math.sin(this.footHeading) * 5, 0.1, pz - Math.cos(this.footHeading) * 5);
     } else {
       this.compassArrow.visible = false;
     }
@@ -3344,7 +3594,7 @@ export class ChinookGameEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2) * this.resolution);
     this.photoPipeline.setSize(w, h);
   };
 
@@ -3444,7 +3694,8 @@ export class ChinookGameEngine {
 
   private handleBlur = (): void => {
     this.keys.clear();
-    this.pointerDown = false;
+    this.pointerDown = this.aiming = false;
+    this.lookPointer = null;
     this.clearVirtualInputs();
     this.photoDragging = false;
     this.photoActivePointers.clear();
@@ -3466,6 +3717,21 @@ export class ChinookGameEngine {
       return;
     }
 
+    if (this.firstPerson && this.mode === 'playing' && !this.paused) {
+      this.audio.unlock();
+      if (e.pointerType !== 'mouse') {
+        // Touch: drag to look; the fire button shoots
+        this.lookPointer ??= { id: e.pointerId, x: e.clientX, y: e.clientY };
+        return;
+      }
+      if (e.button === 2) this.aiming = true;
+      if (document.pointerLockElement !== this.renderer.domElement && !this.lockRefused) {
+        // The first click takes the mouse
+        Promise.resolve(this.renderer.domElement.requestPointerLock()).catch(() => (this.lockRefused = true));
+        return;
+      }
+    }
+
     if (e.button === 0 && this.mode === 'playing' && !this.paused) {
       this.audio.unlock();
       this.pointerDown = true;
@@ -3473,6 +3739,16 @@ export class ChinookGameEngine {
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
+    if (this.firstPerson && !this.paused) {
+      if (this.lookPointer?.id === e.pointerId) {
+        this.look(e.clientX - this.lookPointer.x, e.clientY - this.lookPointer.y, 0.0052);
+        this.lookPointer.x = e.clientX;
+        this.lookPointer.y = e.clientY;
+      } else if (e.pointerType === 'mouse' && (document.pointerLockElement === this.renderer.domElement || (this.lockRefused && e.buttons))) {
+        this.look(e.movementX, e.movementY, 0.0022);
+      }
+      return;
+    }
     if (!this.photoMode) return;
     if (this.photoActivePointers.has(e.pointerId)) {
       this.photoActivePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -3497,7 +3773,12 @@ export class ChinookGameEngine {
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
-    this.pointerDown = false;
+    if (this.lookPointer?.id === e.pointerId) {
+      this.lookPointer = null;
+      return;
+    }
+    if (e.pointerType === 'mouse' && !(e.buttons & 2)) this.aiming = false;
+    if (e.button !== 2) this.pointerDown = false;
     this.photoActivePointers.delete(e.pointerId);
     if (this.photoActivePointers.size === 0) {
       this.photoDragging = false;
@@ -3508,6 +3789,10 @@ export class ChinookGameEngine {
     if (!this.photoMode) return;
     e.preventDefault();
     this.photoDist = Math.max(4, Math.min(110, this.photoDist + e.deltaY * 0.025));
+  };
+
+  private handleContextMenu = (e: Event): void => {
+    if (this.isOnFoot) e.preventDefault();
   };
 
   private handleContextLost = (e: Event): void => {
@@ -3530,6 +3815,12 @@ export class ChinookGameEngine {
     window.removeEventListener('pointerup', this.handlePointerUp);
     window.removeEventListener('pointercancel', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenu);
+    if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock();
+    this.skyMap?.dispose();
+    this.skyEnv?.dispose();
+    this.roomEnv.dispose();
+    for (const m of this.flatMats.values()) m.dispose();
     this.renderer.domElement.removeEventListener('wheel', this.handleWheel);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
 

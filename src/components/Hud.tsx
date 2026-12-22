@@ -254,6 +254,16 @@ export const Hud: React.FC<HudProps> = ({
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between overflow-hidden">
+      {/* First-person crosshair */}
+      {hud.isOnFoot && hud.cameraMode === 'hood' && !hud.isWrecked && (
+        <div aria-hidden data-testid="crosshair" className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 opacity-90 [&>i]:absolute [&>i]:bg-white [&>i]:shadow-[0_0_2px_#000]">
+          <i className="left-0 top-[11px] w-2 h-0.5" />
+          <i className="right-0 top-[11px] w-2 h-0.5" />
+          <i className="top-0 left-[11px] h-2 w-0.5" />
+          <i className="bottom-0 left-[11px] h-2 w-0.5" />
+          <i className="left-[11px] top-[11px] w-0.5 h-0.5" />
+        </div>
+      )}
       {/* GTA WASTED OVERLAY */}
       {hud.isWrecked && (
         <div className="fixed inset-0 z-20 pointer-events-none flex items-center justify-center">
@@ -642,7 +652,9 @@ export const Hud: React.FC<HudProps> = ({
                     {hud.cameraMode === 'chase'
                       ? 'Follow'
                       : hud.cameraMode === 'hood'
-                        ? 'Hood'
+                        ? hud.isOnFoot
+                          ? 'FPS'
+                          : 'Hood'
                         : 'Iso'}
                   </span>
                 </button>
@@ -773,7 +785,7 @@ export const Hud: React.FC<HudProps> = ({
               style={{ backgroundColor: 'rgba(13, 18, 23, 0.92)' }}
               title="Switch Camera View: Follow / Hood / Iso (C)"
             >
-              🎥 {hud.cameraMode === 'chase' ? 'Follow' : hud.cameraMode === 'hood' ? 'Hood' : 'Iso'}
+              🎥 {hud.cameraMode === 'chase' ? 'Follow' : hud.cameraMode === 'hood' ? (hud.isOnFoot ? 'FPS' : 'Hood') : 'Iso'}
             </button>
             <button
               type="button"
