@@ -1,6 +1,6 @@
 # Grand Theft Calgary — 403 / YYC Edition (`Chinook Drift`)
 
-> **Open-world 3D driving & on-foot action across Calgary's four quadrants (NW · NE · SW · SE), Bow Valley Foothills, Kananaskis Pass, Chicago 312, Atlanta 1017, and the 312 ↔ 1017 Island Corridor.**
+> **Open-world 3D driving & on-foot action across Calgary's four quadrants (NW · NE · SW · SE), Bow Valley Foothills, Kananaskis Pass, 312, 1017, and the 312 ↔ 1017 Island Corridor.**
 >
 > **100% standalone & offline-first** — zero API keys required, zero external runtime dependencies, Android touch-first UX, full cover-art landing page, free Beta firearms, pure TypeScript Lua v4.1 parity core, and deploy-ready Base Sepolia (`84532`) marketplace verification specs.
 
@@ -54,8 +54,8 @@ The title screen (`src/components/TitleScreen.tsx`) opens on full-bleed **Grand 
 | `downtown_calgary` | **Downtown Calgary** | 403 / YYC · Real Streets | 1,048 m | `1943` | Calgary Tower & Stephen Avenue, Peace Bridge & Prince's Island, Beltline & 17 Avenue, Saddledome & East Village |
 | `bow_valley` | **Bow Valley Foothills** | Calgary West · Cozy Mountain Town | 1,185 m | `155` | Timber lodge village, crimson Peace Bridge crossing, alpine garage & sawmill |
 | `kananaskis_pass` | **Kananaskis & Nose Hill Ridge** | Calgary NW · High Alpine Pass | 1,420 m | `165` | Nose Hill radar ridge, glacial tarn loop, timber snow-shed switchbacks |
-| `chicago_312` | **Chicago 312** | 312 Sector · Lakefront & The Loop | 182 m | `175` | Willis Tower & The Loop, Navy Pier & Cloud Gate Bean, Mt. Fuugee & Geepee woods |
-| `atlanta_1017` | **Atlanta 1017 / 404** | 1017 Sector · Perimeter & Peachtree | 320 m | `175` | Orange I-285 Perimeter, Peachtree St & Capitol, Hartsfield-Jackson runways |
+| `chicago_312` | **312** | 312 Sector · Lakefront & The Loop | 182 m | `175` | Willis Tower & The Loop, Navy Pier & Cloud Gate Bean, Mt. Fuugee & Geepee woods |
+| `atlanta_1017` | **1017** | 1017 Sector · Perimeter & Peachtree | 320 m | `175` | Orange I-285 Perimeter, Peachtree St & Capitol, Hartsfield-Jackson runways |
 | `island_312_1017` | **312 ↔ 1017 Island Corridor** | Coastal Mega-Island · Port & Runways | 410 m | `185` | North Port 312 docks, central mountain ring road, South 1017 skyline & airport |
 
 ### Real Downtown Calgary
@@ -95,7 +95,7 @@ Rebuild the data with `tools/calgary-map` and the materials with `tools/downtown
 - **Calgary**: `242 / 253` (`SW 70/70`, `NW 56/57`, `NE 54/60`, `SE 62/66`)
 - **Canada Hwy Segments**: `17 / 24`
 - **Grande Prairie → Nova Scotia Route**: `7 / 9 legs`
-- **Atlanta 1017 South**: `240 / 240` complete
+- **1017 South**: `240 / 240` complete
 
 *(The app reads saved values and never invents or derives fake segment counts.)*
 

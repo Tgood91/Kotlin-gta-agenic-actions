@@ -50,7 +50,7 @@ const SECTOR_GEO_ANCHORS: Record<MapId, SectorGeoAnchor> = {
   },
   chicago_312: {
     id: 'chicago_312',
-    label: 'Chicago 312 Loop',
+    label: '312 Loop',
     regionTag: 'Lake Michigan West, IL',
     coordsLabel: '41.8789° N, 87.6359° W',
     nx: 0.67,
@@ -70,7 +70,7 @@ const SECTOR_GEO_ANCHORS: Record<MapId, SectorGeoAnchor> = {
   },
   atlanta_1017: {
     id: 'atlanta_1017',
-    label: 'Atlanta 1017 Core',
+    label: '1017 Core',
     regionTag: 'Peachtree & I-285, GA',
     coordsLabel: '33.7490° N, 84.3880° W',
     nx: 0.72,
@@ -1163,7 +1163,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                             : 'bg-white/8 hover:bg-white/15 text-[#dbe4eb]'
                         }`}
                       >
-                        {m.name.split(' ')[0]} {m.id === 'downtown_calgary' ? 'YYC' : m.id === 'chicago_312' ? '312' : m.id === 'atlanta_1017' ? '1017' : ''}
+                        {m.name.split(' ')[0]} {m.id === 'downtown_calgary' ? 'YYC' : ''}
                       </button>
                     ))}
                   </div>

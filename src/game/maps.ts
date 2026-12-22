@@ -653,7 +653,7 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
     root.add(capitol);
     addBoxCollider(colliders, 28, 4, 10.5, 8);
     clearZones.push({ x: 28, z: 4, r: 18 });
-    landmarks.push({ x: 28, z: 4, label: 'State Capitol · 404' });
+    landmarks.push({ x: 28, z: 4, label: 'State Capitol' });
 
     // Georgia Aquarium in NW Midtown
     const aquarium = createGeorgiaAquarium();

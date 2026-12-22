@@ -287,7 +287,7 @@ export const CALGARY_MAPS: CalgaryMapInfo[] = [
   },
   {
     id: 'chicago_312',
-    name: 'Chicago 312',
+    name: '312',
     region: '312 Sector · Lakefront & The Loop',
     elevation: '182 m',
     description:
@@ -305,7 +305,7 @@ export const CALGARY_MAPS: CalgaryMapInfo[] = [
   },
   {
     id: 'atlanta_1017',
-    name: 'Atlanta 1017 / 404',
+    name: '1017',
     region: '1017 Sector · Perimeter & Peachtree',
     elevation: '320 m',
     description:
@@ -323,7 +323,7 @@ export const CALGARY_MAPS: CalgaryMapInfo[] = [
   },
   {
     id: 'island_312_1017',
-    name: '312 ↔ 1017 Island Corridor',
+    name: 'Island Corridor 312 ↔ 1017',
     region: 'Coastal Mega-Island · Port & Runways',
     elevation: '410 m',
     description:
@@ -465,7 +465,7 @@ export const OPS: OpSpec[] = [
     mapId: 'chicago_312',
     kind: 'convoy',
     difficulty: 'High Risk',
-    description: 'Ambush 5 heavily armed syndicate rigs patrolling The Loop and Chicago River bridges.',
+    description: 'Ambush 5 heavily armed syndicate rigs patrolling The Loop and the 312 river bridges.',
     rewardCash: 2650,
     rewardRep: 225,
     repRequired: 120,
