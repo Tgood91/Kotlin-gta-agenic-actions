@@ -21,7 +21,6 @@ import {
   createStateCapitol,
   createSuburbanHouse,
   createTownhouseRow,
-  createWillisTower,
 } from './models';
 import type { CityVendor } from './cityJobs';
 import type { Downtown } from './downtown';
@@ -166,9 +165,7 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
   const groundTex =
     mapId === 'bow_valley'
       ? textures.groundAlpine
-      : mapId === 'chicago_312'
-        ? textures.groundUrban
-        : textures.groundPass;
+      : textures.groundPass;
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
     normalMap: textures.terrainLayers.groundErosionNormal,
@@ -436,178 +433,6 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
       [96, -96],
       [96, 96],
       [-96, 96],
-    ];
-  } else if (mapId === 'chicago_312') {
-    // =========================================================================
-    // MAP 4: CHICAGO 312 (WILLIS TOWER, THE LOOP, THE BEAN, NAVY PIER, MT. FUUGEE)
-    // =========================================================================
-    const lakeMat = new THREE.MeshStandardMaterial({
-      map: textures.waterGlacial,
-      color: 0x4ca2cc,
-      roughness: 0.2,
-      metalness: 0.35,
-    });
-    // Lake Michigan along the East edge
-    waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(180, 460), lakeMat);
-    waterMesh.rotation.x = -Math.PI / 2;
-    waterMesh.position.set(168, 0.03, 0);
-    root.add(waterMesh);
-
-    // Chicago River flowing east into Lake Michigan at z = -34
-    const river = new THREE.Mesh(new THREE.PlaneGeometry(250, 20), lakeMat);
-    river.rotation.x = -Math.PI / 2;
-    river.position.set(-10, 0.035, -34);
-    root.add(river);
-    riverBands.push({ z: -34, halfWidth: 10, bridgeXs: [-92, 0, 72] });
-
-    // Street grid + The Loop + The Backroads
-    addRoadStrip(root, roads2D, textures, -10, 34, 14, 220, Math.PI / 2); // The Loop South / Wacker
-    addRoadStrip(root, roads2D, textures, -10, -84, 13, 210, Math.PI / 2); // North Geepee Blvd
-    addRoadStrip(root, roads2D, textures, -10, 102, 13, 210, Math.PI / 2); // South Backroads Link
-    addRoadStrip(root, roads2D, textures, 0, 10, 14, 200, 0); // The Backroads / State St spine
-    addRoadStrip(root, roads2D, textures, -92, 10, 13, 200, 0); // West Grid Ave
-    addRoadStrip(root, roads2D, textures, 72, 10, 13, 200, 0); // Lake Shore Drive
-
-    for (const ix of [-92, 0, 72]) {
-      for (const iz of [-84, 34, 102]) {
-        addIntersectionPad(root, ix, iz, 16);
-      }
-    }
-
-    // River bridges
-    const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: 0x464f57, roughness: 0.8 });
-    for (const bx of [-92, 0, 72]) {
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(13.5, 0.65, 26), bridgeDeckMat);
-      deck.position.set(bx, 0.22, -34);
-      root.add(deck);
-    }
-
-    // Iconic Willis Tower in The Loop
-    const willis = createWillisTower();
-    willis.position.set(-28, 0, -4);
-    root.add(willis);
-    addBoxCollider(colliders, -28, -4, 7.2, 7.2);
-    clearZones.push({ x: -28, z: -4, r: 16 });
-    landmarks.push({ x: -28, z: -4, label: 'Willis Tower' });
-
-    // Millennium Park + Cloud Gate ("The Bean")
-    const parkGrass = new THREE.Mesh(
-      new THREE.PlaneGeometry(34, 32),
-      new THREE.MeshStandardMaterial({ color: 0x5c8057, roughness: 0.92 }),
-    );
-    parkGrass.rotation.x = -Math.PI / 2;
-    parkGrass.position.set(36, 0.04, 2);
-    root.add(parkGrass);
-    const bean = createCloudGateBean();
-    bean.position.set(36, 0, 2);
-    root.add(bean);
-    addBoxCollider(colliders, 36, 2, 7.5, 5.5);
-    clearZones.push({ x: 36, z: 2, r: 18 });
-    landmarks.push({ x: 36, z: 2, label: 'The Bean · Millennium Park' });
-
-    // Navy Pier jutting east into Lake Michigan
-    const navyPier = createNavyPierFerrisWheel();
-    navyPier.position.set(102, 0, -10);
-    root.add(navyPier);
-    addBoxCollider(colliders, 108, -10, 12, 8);
-    clearZones.push({ x: 102, z: -10, r: 22 });
-    landmarks.push({ x: 102, z: -10, label: 'Navy Pier' });
-
-    // Mt. Fuugee dramatic snow-dusted peak in NW corner
-    const fuugee = new THREE.Group();
-    const peakRock = new THREE.Mesh(
-      new THREE.ConeGeometry(22, 36, 7),
-      new THREE.MeshStandardMaterial({ color: 0x5b6a64, roughness: 0.9 }),
-    );
-    peakRock.position.y = 18;
-    peakRock.castShadow = true;
-    fuugee.add(peakRock);
-    const peakSnow = new THREE.Mesh(
-      new THREE.ConeGeometry(9.5, 14, 7),
-      new THREE.MeshStandardMaterial({ color: 0xeef4f8, roughness: 0.85 }),
-    );
-    peakSnow.position.y = 29.5;
-    fuugee.add(peakSnow);
-    fuugee.position.set(-126, 0, -112);
-    root.add(fuugee);
-    addBoxCollider(colliders, -126, -112, 20, 20);
-    landmarks.push({ x: -126, z: -112, label: 'Mt. Fuugee · Geepee' });
-
-    // Downtown 312 skyline towers
-    const chicagoTowers: Array<[number, number, number, number, number, number]> = [
-      [-58, -4, 13, 24, 13, 0x3b4d5e],
-      [-28, 66, 14, 28, 12, 0x4b5f72],
-      [34, 66, 15, 22, 14, 0x42576b],
-      [-56, -58, 13, 20, 13, 0x506578],
-      [36, -60, 14, 25, 12, 0x3f5469],
-      [-122, 12, 13, 18, 14, 0x54636e],
-    ];
-    for (const [tx, tz, tw, th, td, col] of chicagoTowers) {
-      const b = createDowntownTower(tw, th, td, col);
-      b.position.set(tx, 0, tz);
-      root.add(b);
-      addBoxCollider(colliders, tx, tz, tw * 0.54, td * 0.54);
-      clearZones.push({ x: tx, z: tz, r: Math.max(tw, td) + 5 });
-    }
-
-    // Chicago 312 Brick Corner Storefronts, Brownstone Townhomes, Residential Houses & Depot
-    const chiBlocks: Array<[number, number, number, number, number, number, number, number]> = [
-      [-60, 68, 14, 13, 11, 0x8a483a, 0x2b5e4c, 0],
-      [-26, -60, 13, 12, 11, 0x7a4e42, 0x355373, Math.PI],
-      [34, 126, 13, 11, 10, 0x945940, 0xb04832, Math.PI],
-    ];
-    for (const [bx, bz, bw, bh, bd, brick, awning, rot] of chiBlocks) {
-      const blk = createCityCornerBlock(bw, bh, bd, brick, awning, textures);
-      blk.position.set(bx, 0, bz);
-      blk.rotation.y = rot;
-      root.add(blk);
-      addBoxCollider(colliders, bx, bz, bw * 0.54, bd * 0.54);
-      clearZones.push({ x: bx, z: bz, r: Math.max(bw, bd) + 4 });
-    }
-
-    const chiRows = createTownhouseRow(textures, [0x994a3a, 0x5c4a42, 0xb88663]);
-    chiRows.position.set(-54, 0, 126);
-    chiRows.rotation.y = Math.PI;
-    root.add(chiRows);
-    addBoxCollider(colliders, -54, 126, 8.0, 4.2);
-    clearZones.push({ x: -54, z: 126, r: 15 });
-    landmarks.push({ x: -54, z: 126, label: '312 Brownstones' });
-
-    for (const [hx, hz, rot] of [
-      [-122, 66, Math.PI / 2],
-      [-122, -60, Math.PI / 2],
-      [-28, -112, 0],
-    ] as Array<[number, number, number]>) {
-      const house = createSuburbanHouse(textures, 0xd6cec2, 0x3c454e, 0.96);
-      house.position.set(hx, 0, hz);
-      house.rotation.y = rot;
-      root.add(house);
-      addBoxCollider(colliders, hx, hz, 5.8, 4.2);
-      clearZones.push({ x: hx, z: hz, r: 13 });
-    }
-
-    const chiDepot = createGasStationDepot(textures);
-    chiDepot.position.set(36, 0, -112);
-    root.add(chiDepot);
-    addBoxCollider(colliders, 36, -116.6, 5.8, 3.2);
-    clearZones.push({ x: 36, z: -112, r: 16 });
-    landmarks.push({ x: 36, z: -112, label: '312 Glizzys Depot' });
-
-    waypoints = [
-      [72, -10],
-      [72, 34],
-      [0, 34],
-      [-92, 34],
-      [-92, -84],
-      [0, -84],
-      [72, -84],
-      [0, 102],
-    ];
-    patrolLoop = [
-      [-92, -84],
-      [72, -84],
-      [72, 102],
-      [-92, 102],
     ];
   } else if (mapId === 'atlanta_1017') {
     // =========================================================================

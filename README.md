@@ -55,7 +55,7 @@ The title screen (`src/components/TitleScreen.tsx`) opens on full-bleed **Grand 
 | `frayser_memphis` | **Frayser, Memphis** | 901 / TN · Real Streets | 90 m | `2456` | Frayser Boulevard strip, Ridgecrest Street, Bluff Lantern Court, Frayser Park |
 | `bow_valley` | **Bow Valley Foothills** | Calgary West · Cozy Mountain Town | 1,185 m | `155` | Timber lodge village, crimson Peace Bridge crossing, alpine garage & sawmill |
 | `kananaskis_pass` | **Kananaskis & Nose Hill Ridge** | Calgary NW · High Alpine Pass | 1,420 m | `165` | Nose Hill radar ridge, glacial tarn loop, timber snow-shed switchbacks |
-| `chicago_312` | **312** | 312 Sector · Lakefront & The Loop | 182 m | `175` | Willis Tower & The Loop, Navy Pier & Cloud Gate Bean, Mt. Fuugee & Geepee woods |
+| `chicago_312` | **312** | 312 / IL · Real Streets | 181 m | `1803` | Willis Tower & The Loop, the L & the river bridges, Cloud Gate & Grant Park, Navy Pier |
 | `atlanta_1017` | **1017** | 1017 Sector · Perimeter & Peachtree | 320 m | `175` | Orange I-285 Perimeter, Peachtree St & Capitol, Hartsfield-Jackson runways |
 | `island_312_1017` | **312 ↔ 1017 Island Corridor** | Coastal Mega-Island · Port & Runways | 410 m | `185` | North Port 312 docks, central mountain ring road, South 1017 skyline & airport |
 
@@ -71,6 +71,16 @@ One game unit is one metre, measured from the Calgary Tower. The area runs from 
 - **Street vehicles**: 29 original designs in `src/game/streetFleet.ts`, from hatchbacks to a fire engine, each with its own size and ride height and denim, canvas or leather seats. They drive in traffic and are not for sale.
 - **Evening light**: a real sunset sky lights the streets and reflects in paint and glass.
 - **Traffic and police** follow the streets, and the map line does too.
+
+### Real Chicago, 312
+
+Central Chicago on its true streets, 3.6 km by 2.2 km, measured from State and Madison. Travel there from the `M` map.
+
+- **Streets and buildings**: about 96 km of real streets, 16 km of alleys and 1,385 buildings with their real outlines. Heights are real where the map has them and estimates elsewhere.
+- **One level**: Chicago stacks its streets. The game keeps the upper level and leaves out Lower Wacker and the rest.
+- **The L**: the real elevated tracks run over the streets, with a train on them. Willis Tower, Cloud Gate and the Navy Pier wheel have their own models.
+- **Lake and river**: Lake Michigan, the river, and every bridge you can drive over.
+- **Made up**: every business that hires you. Hot runs only use street corners.
 
 ### Real Frayser, Memphis
 

@@ -6,7 +6,8 @@ Builds `public/calgary/calgary.json`, which the map page at `/calgary/index.html
 2. `npm install && node build.mjs path/to/Calgary.osm.pbf`
 
 3. `node downtown.mjs path/to/Calgary.osm.pbf` builds `src/game/downtown.json`, the drivable downtown.
-4. `node downtown.mjs path/to/Memphis.osm.pbf frayser` builds `src/game/frayser.json`, the drivable Frayser. The extract is at https://download.bbbike.org/osm/bbbike/Memphis/
+4. `node downtown.mjs path/to/Chicago.osm.pbf chicago` builds `src/game/chicago.json`, central Chicago. The extract is at https://download.bbbike.org/osm/bbbike/Chicago/
+5. `node downtown.mjs path/to/Memphis.osm.pbf frayser` builds `src/game/frayser.json`, the drivable Frayser. The extract is at https://download.bbbike.org/osm/bbbike/Memphis/
 
 `cities.mjs` holds each city's area, vendor spots and race route. Add an entry there for a new city.
 

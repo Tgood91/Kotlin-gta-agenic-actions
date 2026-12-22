@@ -7,6 +7,8 @@ import type { BuiltCalgaryMap, MapLandmark } from './maps';
 import {
   createAlpineGarage,
   createCalgaryTower,
+  createCloudGateBean,
+  createNavyPierFerrisWheel,
   createPeaceBridge,
   createSaddledome,
   createTrafficCarModel,
@@ -176,6 +178,7 @@ const MASONRY = [0xb5694c, 0xc9a27a, 0xa9a49b, 0xd3c6ae, 0x8d6a58, 0xbcb7b0, 0x9
 const HOUSE = [0xd9d3c5, 0x9fb0b5, 0xb98f72, 0xc9c3a5, 0x8a9a86, 0xcfd6da, 0xa87f6b].map(C);
 /** Frayser's made-up apartment court: painted brick, unlike anything around it. */
 const COURT = [0x5f9aa0, 0x6fa7a6, 0xe3c58a].map(C);
+const DARK = C(0x3a4148);
 const ROOF = [0x7a7f84, 0x8d8a86, 0x6d6a6c, 0x94908a].map(C);
 const FABRIC = [0xb8323a, 0x1f6f5c, 0xe0a12c, 0x2d5f8f, 0x7a3f6d, 0xd9d2c2, 0x33424d].map(C);
 const STRIPE = C(0xf2ece0);
@@ -214,10 +217,10 @@ function addBanner(batch: Batch, x: number, z: number, face: number, seed: numbe
   batch.index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
 }
 
-function addBuilding(walls: Batch, roofs: Batch, slate: Batch, b: CityBuilding, seed: number): void {
+function addBuilding(walls: Batch, roofs: Batch, slate: Batch, b: CityBuilding, seed: number, tint?: THREE.Color): void {
   const palette = b.kind === 'glass' ? GLASS : b.kind === 'house' ? HOUSE : b.kind === 'court' ? COURT : MASONRY;
-  const c = palette[seed % palette.length];
-  const c2 = ROOF[seed % ROOF.length];
+  const c = tint ?? palette[seed % palette.length];
+  const c2 = tint ?? ROOF[seed % ROOF.length];
   const bottom = b.open ? 5.2 : 0;
   const ring = signedArea(b.ring) > 0 ? b.ring : [...b.ring].reverse();
   const floors = Math.max(1, Math.round((b.height - bottom) / 3.4));
@@ -311,13 +314,14 @@ function spruceTree(): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 /** Broadleaf tree: forked trunk under a crown of loose clumps, shaded from its middle outwards. */
-function leafyTree(dark: number, light: number): THREE.BufferGeometry {
+function leafyTree(dark: number, light: number, lite: boolean): THREE.BufferGeometry {
   const parts = [cylinder(0.12, 0.2, 2.4, 6, 1.2, 0x57473a)];
-  for (const [x, z] of [[0.5, 0.1], [-0.4, 0.35], [0, -0.5]]) parts.push(paint(new THREE.CylinderGeometry(0.05, 0.09, 1.7, 5).rotateZ(-x).rotateX(z).translate(x * 0.75, 2.9, z * 0.75), 0x57473a));
+  // Chicago has thousands of mapped trees, so its trees are plainer
+  if (!lite) for (const [x, z] of [[0.5, 0.1], [-0.4, 0.35], [0, -0.5]]) parts.push(paint(new THREE.CylinderGeometry(0.05, 0.09, 1.7, 5).rotateZ(-x).rotateX(z).translate(x * 0.75, 2.9, z * 0.75), 0x57473a));
   const clumps = [[0, 4.9, 0, 1.3], [1, 4.1, 0.1, 1.05], [-0.8, 4.2, 0.75, 1.1], [-0.2, 4, -0.95, 1.05]];
   const [low, high] = [C(dark), C(light)];
   for (const [n, [x, y, z, r]] of clumps.entries()) {
-    const g = new THREE.IcosahedronGeometry(r, 1);
+    const g = new THREE.IcosahedronGeometry(lite ? r * 1.12 : r, lite ? 0 : 1);
     const [p, q] = [g.getAttribute('position'), g.getAttribute('normal')];
     const color = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
@@ -336,7 +340,7 @@ function leafyTree(dark: number, light: number): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
-function propShapes(leaves: [number, number], treesFar: number): Record<string, { geometry: THREE.BufferGeometry; shadow: boolean; far: number }> {
+function propShapes(leaves: [number, number], treesFar: number, lite: boolean): Record<string, { geometry: THREE.BufferGeometry; shadow: boolean; far: number }> {
   return {
     lamp: { geometry: mergeGeometries([cylinder(0.07, 0.11, 7.4, 5, 3.7, 0x3f464c), box(0.12, 0.12, 1.7, 0, 7.3, 0.8, 0x3f464c), box(0.32, 0.14, 0.7, 0, 7.24, 1.6, 0xfff1c9)]), shadow: false, far: 420 },
     signal: {
@@ -350,7 +354,7 @@ function propShapes(leaves: [number, number], treesFar: number): Record<string, 
       shadow: false,
       far: 320,
     },
-    leafy: { geometry: leafyTree(...leaves), shadow: true, far: treesFar },
+    leafy: { geometry: leafyTree(...leaves, lite), shadow: true, far: treesFar },
     spruce: { geometry: spruceTree(), shadow: true, far: 900 },
     rail: { geometry: box(0.22, 1, 4.1, 0, 0.5, 0, 0xb9bfc4), shadow: false, far: 700 },
   };
@@ -375,6 +379,119 @@ function signTexture(text: string, hex: number): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+/** Nine square tubes that stop at different heights, as on the real one. */
+function addWillisTower(block: { glass: Batch; flat: Batch; slate: Batch }, b: CityBuilding): void {
+  const [cx, cz] = middleOf(b.ring);
+  const size = Math.sqrt(Math.abs(signedArea(b.ring))) / 3;
+  // Rows run north to south; storeys as built: 50, 66, 90 and 108
+  [[205, 368, 270], [442, 442, 368], [270, 368, 205]].forEach((row, r) =>
+    row.forEach((height, c) => {
+      const [x0, z0] = [cx + (c - 1.5) * size, cz + (r - 1.5) * size];
+      const ring: Point[] = [[x0, z0], [x0 + size, z0], [x0 + size, z0 + size], [x0, z0 + size]];
+      addBuilding(block.glass, block.flat, block.slate, { ...b, kind: 'glass', height, ring }, 0, DARK);
+    }),
+  );
+}
+
+/** Beyond the map: lake to the east, and rows of plain blocks in the haze on the other sides. */
+function cityEdge(city: Downtown, water: THREE.Texture, plain: THREE.Material): { group: THREE.Group; lake: THREE.Mesh } {
+  const { minX, minZ, maxX, maxZ } = city.bounds;
+  const group = new THREE.Group();
+  const shoreX = 1010;
+  const map = water.clone();
+  map.needsUpdate = true;
+  map.repeat.setScalar(400);
+  const lake = new THREE.Mesh(new THREE.PlaneGeometry(7000, 14000), new THREE.MeshStandardMaterial({ map, color: 0x9fd0e6, roughness: 0.18, metalness: 0.3, depthTest: false, depthWrite: false }));
+  lake.rotation.x = -Math.PI / 2;
+  lake.position.set(shoreX + 3500, 0, (minZ + maxZ) / 2);
+  group.add(lake);
+  const at = new THREE.Object3D();
+  const spots: THREE.Matrix4[] = [];
+  const noise = (n: number) => Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1;
+  const add = (x: number, z: number, n: number, tall: number) => {
+    const h = 9 + noise(n) ** 3 * tall;
+    at.position.set(x + noise(n + 0.3) * 22, h / 2, z + noise(n + 0.6) * 22);
+    at.scale.set(26 + noise(n + 0.1) * 26, h, 26 + noise(n + 0.2) * 26);
+    at.updateMatrix();
+    spots.push(at.matrix.clone());
+  };
+  let n = 1;
+  for (let row = 0; row < 9; row++) {
+    const out = 40 + row * 85;
+    const tall = 130 - row * 10;
+    for (let x = minX - out; x < shoreX - 120; x += 74) {
+      add(x, minZ - out - 50, n++, tall);
+      add(x, maxZ + out, n++, tall);
+    }
+    for (let z = minZ - out; z < maxZ + out; z += 74) add(minX - out - 50, z, n++, tall * 0.7);
+  }
+  const blocks = new THREE.InstancedMesh(paint(new THREE.BoxGeometry(1, 1, 1), 0x8d8a86), plain, spots.length);
+  spots.forEach((m, i) => blocks.setMatrixAt(i, m));
+  blocks.computeBoundingSphere();
+  group.add(blocks);
+  return { group, lake };
+}
+
+const RAIL_Y = 6.4;
+/** The railway over the streets, with a train running along it. Returns the train's step. */
+function elevatedRailway(city: Downtown, root: THREE.Group, plain: THREE.Material): () => void {
+  const parts: THREE.BufferGeometry[] = [];
+  const beam = (a: Point, b: Point, y: number, w: number, h: number, shift: number, hex: number) => {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 0.3) return;
+    parts.push(paint(new THREE.BoxGeometry(w, h, l + 0.3).translate(shift, 0, 0).rotateY(Math.atan2(b[0] - a[0], b[1] - a[1])).translate((a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2), hex));
+  };
+  for (const line of city.elevated) {
+    for (let i = 1; i < line.length; i++) {
+      const [a, b] = [line[i - 1], line[i]];
+      beam(a, b, RAIL_Y, 3.4, 0.25, 0, 0x5a4a3c);
+      for (const s of [-1, 1]) {
+        beam(a, b, RAIL_Y - 0.45, 0.22, 0.9, s * 1.6, 0x55655c);
+        beam(a, b, RAIL_Y + 0.22, 0.09, 0.16, s * 0.72, 0xa3aab0);
+      }
+    }
+  }
+  for (const [x, z, tx, tz] of city.posts) {
+    parts.push(box(0.42, RAIL_Y - 0.5, 0.42, x, (RAIL_Y - 0.5) / 2, z, 0x55655c));
+    beam([x, z], [tx, tz], RAIL_Y - 0.6, 0.3, 0.55, 0, 0x55655c);
+  }
+  const structure = new THREE.Mesh(mergeGeometries(parts), plain);
+  structure.castShadow = structure.receiveShadow = true;
+  root.add(structure);
+
+  const at: number[] = [0];
+  city.train.forEach((p, i) => i && at.push(at[i - 1] + Math.hypot(p[0] - city.train[i - 1][0], p[1] - city.train[i - 1][1])));
+  const total = at[at.length - 1];
+  const point = (d: number): Point => {
+    let i = 1;
+    while (i < at.length - 1 && at[i] < d) i++;
+    const u = (d - at[i - 1]) / (at[i] - at[i - 1] || 1);
+    const [a, b] = [city.train[i - 1], city.train[i]];
+    return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  };
+  const car = mergeGeometries([box(2.8, 2.9, 14, 0, 2, 0, 0xb9c1c7), box(2.86, 0.9, 12.6, 0, 2.5, 0, 0x2a333b), box(2.88, 0.22, 14, 0, 1.4, 0, 0x2f6fb0), box(2.4, 0.6, 12, 0, 0.45, 0, 0x33393e)]);
+  const cars = Array.from({ length: 6 }, () => {
+    const mesh = new THREE.Mesh(car, plain);
+    mesh.castShadow = true;
+    root.add(mesh);
+    return mesh;
+  });
+  const CAR = 14.8;
+  const run = total + CAR * cars.length;
+  return () => {
+    // About 40 km/h; it runs off one end of the line and comes back on at the other
+    const head = (performance.now() * 0.011) % run;
+    cars.forEach((mesh, i) => {
+      const d = head - i * CAR;
+      mesh.visible = d > 7 && d < total - 7;
+      if (!mesh.visible) return;
+      const [a, b] = [point(d - 5), point(d + 5)];
+      mesh.position.set((a[0] + b[0]) / 2, RAIL_Y + 0.1, (a[1] + b[1]) / 2);
+      mesh.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]);
+    });
+  };
 }
 
 /** The low wooded skyline around a flat city: three uneven bands, paler with distance. */
@@ -469,20 +586,34 @@ const vendorsAdded = new WeakSet<Downtown>();
 const built = new WeakMap<ProceduralTextureSet, Map<CityId, BuiltCalgaryMap>>();
 
 /** What sets each city apart once its streets and buildings are in place. */
-const STYLES: Record<CityId, { prairie: number; verge: [number, number]; leaves: [number, number]; spruceEvery: number; garage: string; landmarks: string[] }> = {
+const STYLES: Record<CityId, { prairie: number; verge: [number, number]; leaves: [number, number]; spruceEvery: number; treesFar: number; treeScale: number; garage: string; landmarks: string[] }> = {
   downtown_calgary: {
     prairie: 0x8b9180,
     verge: [2.8, 2.8],
     leaves: [0x7a5a2c, 0xd1a24a],
     spruceEvery: 4,
+    treesFar: 900,
+    treeScale: 1,
     garage: 'Alpine Garage',
     landmarks: ['The Bow', 'Brookfield Place', 'Telus Sky', 'Calgary Central Library'],
+  },
+  chicago_312: {
+    prairie: 0x7d8078,
+    verge: [3, 2.6],
+    leaves: [0x5f5324, 0xb9963f],
+    spruceEvery: 40,
+    treesFar: 520,
+    treeScale: 1.15,
+    garage: 'Printers Row Garage',
+    landmarks: ['Aon Center', 'Merchandise Mart', 'Tribune Tower', 'Chicago Cultural Center', 'Art Institute of Chicago'],
   },
   frayser_memphis: {
     prairie: 0x66724a,
     verge: [2.2, 1.4],
     leaves: [0x34481f, 0x8a9a45],
     spruceEvery: 11,
+    treesFar: 520,
+    treeScale: 1.45,
     garage: 'Boulevard Garage',
     landmarks: ['Bluff Lantern Court', 'Frayser Park'],
   },
@@ -538,6 +669,7 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
   addFlat(slab, [[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]], [], 0, C(suburb ? 0xa9b583 : 0xaaa9a2));
   for (const p of city.parks) addArea(grass, p.rings, C(0xb9c98e));
   for (const w of city.water) addArea(river, w, C(0x9fd0e6));
+  for (const d of city.decks) addFlat(walks, d, [], 0, C(0xc2b8a6));
   for (const e of city.edges) if (e.cls < 3) addRibbon(walks, e.pts, e.width / 2 + (e.cls === 0 ? 1 : style.verge[e.cls - 1]), C(e.cls === 0 ? 0x868b8d : 0xc9c7bf));
   if (suburb) {
     // Driveways: from each house to its street
@@ -586,6 +718,10 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
   };
   city.buildings.forEach((b, i) => {
     if (b.kind === 'tower' || b.kind === 'dome') return;
+    if (b.kind === 'willis') {
+      addWillisTower(blockAt(b.ring[0][0], b.ring[0][1]), b);
+      return;
+    }
     const block = blockAt(b.ring[0][0], b.ring[0][1]);
     const seed = Math.abs(i * 7919) % 9973;
     addBuilding(b.kind === 'glass' ? block.glass : b.height <= (suburb ? 3.2 : 5) ? block.flat : seed % 5 > 2 ? block.stone : block.brick, block.flat, block.slate, b, seed);
@@ -624,7 +760,7 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
     addAwning(blockAt(f.x, f.z).canvas, f.x, f.z, f.nx, f.nz, 4.2, i * 31);
   });
   city.props.lamp.forEach((l, i) => {
-    if (!suburb && i % 2 === 0) addBanner(blockAt(l.x, l.z).denim, l.x, l.z, l.face, i);
+    if (city.id === 'downtown_calgary' && i % 2 === 0) addBanner(blockAt(l.x, l.z).denim, l.x, l.z, l.face, i);
   });
 
   for (const block of blocks.values()) {
@@ -653,6 +789,34 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
     const [x, z] = 'ring' in b ? middleOf(b.ring) : [b.x, b.z];
     landmarks.push({ x, z, label: name });
   }
+  const willis = city.buildings.find((b) => b.kind === 'willis');
+  if (willis) {
+    const [x, z] = middleOf(willis.ring);
+    landmarks.push({ x, z, label: 'Willis Tower' });
+    for (const s of [-1, 1]) {
+      const mast = new THREE.Mesh(mergeGeometries([cylinder(2.4, 3, 26, 10, 13, 0xe6edf2), cylinder(0.5, 1.7, 59, 8, 55, 0xe6edf2)]), plain);
+      mast.position.set(x + s * 11, willis.height, z);
+      root.add(mast);
+    }
+  }
+  const bean = city.marks.get('Cloud Gate');
+  if (bean) {
+    const model = createCloudGateBean();
+    model.scale.setScalar(1.15);
+    model.rotation.y = Math.PI / 2;
+    model.position.set(bean[0], 0, bean[1]);
+    root.add(model);
+    landmarks.push({ x: bean[0], z: bean[1], label: 'Cloud Gate' });
+  }
+  const wheel = city.marks.get('Centennial Wheel');
+  if (wheel) {
+    const model = createNavyPierFerrisWheel();
+    model.children[0].visible = false; // its own little pier: the real one is already there
+    model.scale.setScalar(2.7);
+    model.position.set(wheel[0] - 8 * 2.7, 0, wheel[1]);
+    root.add(model);
+    landmarks.push({ x: wheel[0], z: wheel[1], label: 'Navy Pier' });
+  }
   const court = city.places.find((p) => p.name === 'Bluff Lantern Court');
   if (court) {
     // A low sign at the entrance, facing the street
@@ -680,7 +844,7 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
   }
 
   // ---- Street furniture, trees and bridge rails ----
-  const shapes = propShapes(style.leaves, suburb ? 520 : 900);
+  const shapes = propShapes(style.leaves, style.treesFar, city.props.tree.length > 7000);
   const spots: Record<string, Array<{ x: number; z: number; face: number; scale?: number }>> = {
     lamp: city.props.lamp,
     signal: city.props.signal,
@@ -690,7 +854,7 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
     spruce: [],
     rail: [],
   };
-  city.props.tree.forEach((t, i) => spots[i % style.spruceEvery ? 'leafy' : 'spruce'].push({ x: t.x, z: t.z, face: i, scale: (0.75 + ((i * 37) % 60) / 100) * (suburb ? 1.45 : 1) }));
+  city.props.tree.forEach((t, i) => spots[i % style.spruceEvery ? 'leafy' : 'spruce'].push({ x: t.x, z: t.z, face: i, scale: (0.75 + ((i * 37) % 60) / 100) * style.treeScale }));
   for (const e of city.edges) {
     for (let i = 1; i < e.pts.length; i++) {
       const [a, b] = [e.pts[i - 1], e.pts[i]];
@@ -763,6 +927,8 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
   }
   if (!vendorsAdded.has(city)) {
     vendorsAdded.add(city);
+    if (bean) city.addSolid(square(bean[0], bean[1], 0, 5, 10, 0));
+    if (wheel) for (const s of [-1, 1]) city.addSolid(square(wheel[0] + s * 9, wheel[1], 0, 2.5, 7, 0));
     city.addSolid(square(garage.x, garage.z, garage.face, 7, 4.8, 0));
     for (const v of vendors) city.addSolid(v.kind === 'mill' ? square(v.x, v.z, v.face, 6, 3.2, 0) : square(v.x, v.z, v.face, 2.7, 1.3, 0));
   }
@@ -779,13 +945,20 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
     plain,
   );
   root.add(barrier);
-  if (suburb) root.add(treeLine(midX, midZ));
+  if (city.id === 'chicago_312') {
+    const { group, lake } = cityEdge(city, water, plain);
+    root.add(group);
+    // The same slow ripple as the river
+    lake.renderOrder = -19;
+  } else if (suburb) root.add(treeLine(midX, midZ));
   else {
     const mountains = createRockies(330, 'alpine_mix');
     mountains.scale.set(9, 7, 9);
     mountains.position.set(midX, 0, midZ);
     root.add(mountains);
   }
+
+  const train = city.train.length ? elevatedRailway(city, root, plain) : null;
 
   const player = new THREE.Vector3();
   return {
@@ -806,6 +979,7 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
     vendors,
     update: (camera, x, z, clear) => {
       for (const n of nearby) n.mesh.visible = Math.hypot(n.x - x, n.z - z) < n.far;
+      train?.();
       camera.updateMatrixWorld();
       player.set(x, 1.4, z).applyMatrix4(camera.matrixWorldInverse);
       seeThrough.value.set(player.x, player.y, player.z, clear);

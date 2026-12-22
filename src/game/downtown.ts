@@ -1,10 +1,11 @@
 import rawDowntown from './downtown.json?raw';
+import chicagoUrl from './chicago.json?url';
 import frayserUrl from './frayser.json?url';
 import type { MapId } from './types';
 
 /**
  * Real cities at true size (1 unit = 1 metre; x east, z south): downtown Calgary, measured from the
- * Calgary Tower, and Frayser in Memphis. Built by tools/calgary-map/downtown.mjs from OpenStreetMap data.
+ * Calgary Tower, central Chicago, measured from State and Madison, and Frayser in Memphis. Built by tools/calgary-map/downtown.mjs from OpenStreetMap data.
  * Map data © OpenStreetMap contributors, ODbL. Keep that credit visible wherever the map is shown.
  */
 export const MAP_CREDIT = '© OpenStreetMap contributors';
@@ -25,7 +26,7 @@ export interface CityEdge {
   length: number;
 }
 export interface CityBuilding {
-  kind: 'glass' | 'brick' | 'house' | 'tower' | 'dome' | 'court';
+  kind: 'glass' | 'brick' | 'house' | 'tower' | 'dome' | 'court' | 'willis';
   height: number;
   /** Cars pass underneath it. */
   open: boolean;
@@ -85,7 +86,7 @@ export interface SolidHit {
   hit: boolean;
 }
 
-export type CityId = Extract<MapId, 'downtown_calgary' | 'frayser_memphis'>;
+export type CityId = Extract<MapId, 'downtown_calgary' | 'chicago_312' | 'frayser_memphis'>;
 
 export class Downtown {
   readonly bounds: { minX: number; minZ: number; maxX: number; maxZ: number };
@@ -99,6 +100,14 @@ export class Downtown {
   readonly circuit: Point[];
   readonly spots: Point[];
   readonly tracks: Point[][];
+  /** Piers: solid ground over water. */
+  readonly decks: Point[][];
+  /** Railway above the streets, the posts that carry it (post and track positions), and one run for a train. */
+  readonly elevated: Point[][];
+  readonly posts: Array<[number, number, number, number]>;
+  readonly train: Point[];
+  /** Spots for landmark models, by name. */
+  readonly marks: Map<string, Point>;
   readonly props: Record<'lamp' | 'signal' | 'bench' | 'bus_stop' | 'tree', Prop[]>;
   /** Streets leaving each junction: legal for traffic, and any direction for police and GPS. */
   readonly legal: Link[][];
@@ -133,6 +142,12 @@ export class Downtown {
     this.circuit = unpack(raw.circuit);
     this.spots = raw.spots;
     this.tracks = raw.tracks.map(unpack);
+    this.decks = (raw.decks ?? []).map(unpack);
+    this.elevated = (raw.elevated ?? []).map(unpack);
+    this.train = unpack(raw.train ?? []);
+    this.posts = [];
+    for (let i = 0; i < (raw.posts ?? []).length; i += 4) this.posts.push([0, 1, 2, 3].map((k) => raw.posts[i + k] / 10) as [number, number, number, number]);
+    this.marks = new Map((raw.marks ?? []).map(([name, x, z]: [string, number, number]) => [name, [x, z]]));
     this.props = Object.fromEntries(
       Object.entries(raw.props as Record<string, number[]>).map(([key, list]) => {
         const out: Prop[] = [];
@@ -209,7 +224,7 @@ export class Downtown {
         break;
       }
     }
-    return wet && !this.onRoad(x, z, 0.3);
+    return wet && !this.onRoad(x, z, 0.3) && !this.decks.some((d) => inRing(d, x, z));
   }
 
   private onRoad(x: number, z: number, extra: number): boolean {
@@ -428,13 +443,13 @@ export class Downtown {
     return [[x, z], ...out.slice(from), [toX, toZ]];
   }
 
-  /** Shown on the map: 'YYC SW' in Calgary, '901 NE' in Frayser. */
+  /** Shown on the map: 'YYC SW' in Calgary, '312 NE' in Chicago, '901 NE' in Frayser. */
   get code(): string {
-    return this.id === 'frayser_memphis' ? '901' : 'YYC';
+    return { downtown_calgary: 'YYC', chicago_312: '312', frayser_memphis: '901' }[this.id];
   }
 
   quadrant(x: number, z: number): string {
-    if (this.id === 'frayser_memphis') return `${z < 0 ? 'N' : 'S'}${x < 0 ? 'W' : 'E'}`;
+    if (this.id !== 'downtown_calgary') return `${z < 0 ? 'N' : 'S'}${x < 0 ? 'W' : 'E'}`;
     const tag = this.streetAt(x, z).match(/ (NW|NE|SW|SE)$/)?.[1];
     if (tag) return tag;
     return `${z < -900 ? 'N' : 'S'}${x < 60 ? 'W' : 'E'}`;
@@ -442,7 +457,9 @@ export class Downtown {
 }
 
 const cities = new Map<MapId, Downtown>();
-export const isCityMap = (id: MapId): id is CityId => id === 'downtown_calgary' || id === 'frayser_memphis';
+/** Cities that are only fetched when someone goes there, so they never slow the first start. */
+const ON_DEMAND: Partial<Record<MapId, string>> = { chicago_312: chicagoUrl, frayser_memphis: frayserUrl };
+export const isCityMap = (id: MapId): id is CityId => id === 'downtown_calgary' || id in ON_DEMAND;
 
 /** The city for a map, or null if the map is not a real city or has not been fetched yet. */
 export function getCity(id: MapId): Downtown | null {
@@ -453,10 +470,10 @@ export function getCity(id: MapId): Downtown | null {
   return made;
 }
 
-/** Frayser is only fetched when someone goes there, so it never slows the first start. */
 export async function fetchCity(id: MapId): Promise<void> {
-  if (!isCityMap(id) || getCity(id)) return;
-  const answer = await fetch(frayserUrl);
+  const url = ON_DEMAND[id];
+  if (!url || !isCityMap(id) || cities.has(id)) return;
+  const answer = await fetch(url);
   if (!answer.ok) throw new Error(`City data: HTTP ${answer.status}`);
   const json = await answer.text();
   if (!cities.has(id)) cities.set(id, new Downtown(id, json));
@@ -560,6 +577,7 @@ export function pursue(city: Downtown, dist: Float64Array): (options: Link[]) =>
 
 export interface CityMapPaths {
   water: Path2D;
+  decks: Path2D;
   parks: Path2D;
   roads: Array<{ path: Path2D; cls: RoadClass; width: number }>;
   tracks: Path2D;
@@ -576,16 +594,18 @@ export function getCityMapPaths(city: Downtown): CityMapPaths {
   };
   const water = new Path2D();
   city.water.forEach((rings) => rings.forEach((r) => trace(water, r, true)));
+  const decks = new Path2D();
+  city.decks.forEach((d) => trace(decks, d, true));
   const parks = new Path2D();
   city.parks.forEach((p) => p.rings.forEach((r) => trace(parks, r, true)));
   const tracks = new Path2D();
-  city.tracks.forEach((t) => trace(tracks, t, false));
+  [...city.tracks, ...city.elevated].forEach((t) => trace(tracks, t, false));
   const roads = ([3, 4, 2, 1, 0] as RoadClass[]).map((cls) => {
     const path = new Path2D();
     city.edges.filter((e) => e.cls === cls).forEach((e) => trace(path, e.pts, false));
     return { path, cls, width: [15, 14, 9, 5, 8][cls] };
   });
-  const made = { water, parks, roads, tracks };
+  const made = { water, decks, parks, roads, tracks };
   paths.set(city, made);
   return made;
 }
@@ -597,6 +617,8 @@ export function drawCityMap(ctx: CanvasRenderingContext2D, city: Downtown, pixel
   ctx.fill(m.parks, 'evenodd');
   ctx.fillStyle = '#2b6c94';
   ctx.fill(m.water, 'evenodd');
+  ctx.fillStyle = '#4a545c';
+  ctx.fill(m.decks);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   for (const r of m.roads) {

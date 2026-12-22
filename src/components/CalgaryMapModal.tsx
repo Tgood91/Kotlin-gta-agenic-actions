@@ -61,8 +61,8 @@ const SECTOR_GEO_ANCHORS: Record<MapId, SectorGeoAnchor> = {
   chicago_312: {
     id: 'chicago_312',
     label: '312 Loop',
-    regionTag: 'Lake Michigan West, IL',
-    coordsLabel: '41.8789° N, 87.6359° W',
+    regionTag: '312 / IL · Real streets',
+    coordsLabel: '41.8820° N, 87.6278° W',
     nx: 0.67,
     ny: 0.50,
     pinColor: '#7eb3e8',
@@ -177,7 +177,7 @@ function getIntelForPoint(mapId: MapId, x: number, z: number): {
     const vendor = near(cityVendors(city));
     return {
       zone: `${city.quadrant(x, z)} · ${street || 'off the street'}`,
-      escape: city.id === 'frayser_memphis' ? (z < -500 ? 'Frayser Boulevard, either way' : x > 1200 ? 'Range Line Road north' : 'Through the back streets') : x < -900 ? 'Bow Trail or 14 Street' : z < -400 ? 'Over a Bow River bridge' : x > 500 ? 'Macleod Trail south' : 'Through the back alleys',
+      escape: city.id === 'chicago_312' ? (x > 700 ? 'Lake Shore Drive, either way' : z < -500 ? 'Over a river bridge' : 'Under the L tracks, then the alleys') : city.id === 'frayser_memphis' ? (z < -500 ? 'Frayser Boulevard, either way' : x > 1200 ? 'Range Line Road north' : 'Through the back streets') : x < -900 ? 'Bow Trail or 14 Street' : z < -400 ? 'Over a Bow River bridge' : x > 500 ? 'Macleod Trail south' : 'Through the back alleys',
       shop: `${vendor.icon} ${vendor.name}, ${metres(vendor)}`,
       sightline: `Near ${place.name} (${place.kind.replace(/_/g, ' ')}), ${metres(place)}`,
     };
@@ -478,9 +478,6 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
     const rOuter = hud.worldRadius * scale * 1.1;
     for (const band of riverBands) {
       ctx.fillRect(-rOuter, toY(band.z - band.halfWidth), rOuter * 2, band.halfWidth * 2 * scale);
-    }
-    if (hud.mapId === 'chicago_312') {
-      ctx.fillRect(toX(95), -rOuter, rOuter - toX(95), rOuter * 2);
     }
 
     // Roadways

@@ -28,7 +28,7 @@ export async function load(file, { way, relation, node = () => false }) {
     if (it.type === "node" && needed.has(it.id)) nodes.set(it.id, project([it.lon, it.lat]));
   }
   const points = (ids) => ids.map((n) => nodes.get(n)).filter(Boolean);
-  return { refs, ways, multi, features, points, line: (id) => points(refs.get(id)), rings: (ids) => joinRings(ids, refs).map((r) => points(r).slice(0, -1)) };
+  return { refs, ways, multi, features, points, line: (id) => points(refs.get(id)), rings: (ids) => joinRings(ids, refs).map((r) => points(r).slice(0, -1)), chains: (ids) => joinChains(ids, refs).map(points) };
 }
 
 // Joins way pieces end to end into closed rings; pieces that never close (cut by the extract) are dropped.
@@ -46,6 +46,59 @@ function joinRings(ids, refs) {
     if (ring.length > 3 && ring[0] === ring.at(-1)) done.push(ring);
   }
   return done;
+}
+
+// Joins way pieces end to end as far as they go, closed or not.
+function joinChains(ids, refs) {
+  const open = ids.map((id) => [...refs.get(id)]), done = [];
+  while (open.length) {
+    let chain = open.pop();
+    for (let turn = 0; turn < 2; turn++) {
+      while (chain[0] !== chain.at(-1)) {
+        const i = open.findIndex((p) => p[0] === chain.at(-1) || p.at(-1) === chain.at(-1));
+        if (i < 0) break;
+        const [p] = open.splice(i, 1);
+        if (p[0] !== chain.at(-1)) p.reverse();
+        chain.push(...p.slice(1));
+      }
+      chain = chain.toReversed();
+    }
+    done.push(chain);
+  }
+  return done;
+}
+
+/**
+ * Water too big for the extract: closes its shoreline pieces along the edge of the box.
+ * `wet` is a point on the edge known to be water; wet and dry stretches alternate from there.
+ */
+export function closeShore(chains, clip, [minX, minZ, maxX, maxZ], wet) {
+  const w = maxX - minX, h = maxZ - minZ, round = 2 * (w + h);
+  const along = ([x, z]) => (Math.abs(z - minZ) < 0.01 ? x - minX : Math.abs(x - maxX) < 0.01 ? w + z - minZ : Math.abs(z - maxZ) < 0.01 ? w + h + maxX - x : Math.abs(x - minX) < 0.01 ? 2 * w + h + maxZ - z : -1);
+  const corners = [[0, [minX, minZ]], [w, [maxX, minZ]], [w + h, [maxX, maxZ]], [2 * w + h, [minX, maxZ]]];
+  const pieces = chains.flatMap((c) => clip.line(c)).filter((p) => p.length > 1);
+  const cut = pieces.filter((p) => along(p[0]) >= 0 && along(p.at(-1)) >= 0), holes = pieces.filter((p) => p.length > 3 && Math.hypot(p[0][0] - p.at(-1)[0], p[0][1] - p.at(-1)[1]) < 0.01 && along(p[0]) < 0).map((p) => p.slice(0, -1));
+  const start = along(wet);
+  const ends = cut.flatMap((p, i) => [{ i, first: true, d: along(p[0]) }, { i, first: false, d: along(p.at(-1)) }]).map((e) => ({ ...e, d: (e.d - start + round) % round })).sort((a, b) => a.d - b.d);
+  // The stretch through `wet` joins the last end to the first; then every second one is wet.
+  const n = ends.length, rings = [], used = new Set();
+  const partner = (k) => (k % 2 ? (k + 1) % n : (k - 1 + n) % n);
+  const other = (k) => ends.findIndex((e) => e.i === ends[k].i && e.first !== ends[k].first);
+  for (let s = 0; s < n; s++) {
+    if (used.has(s)) continue;
+    const ring = [];
+    for (let k = s; !used.has(k); ) {
+      const to = other(k), line = ends[k].first ? cut[ends[k].i] : cut[ends[k].i].toReversed();
+      used.add(k).add(to);
+      ring.push(...line);
+      const next = partner(to), onward = to % 2 === 1, from = ends[to].d, gap = onward ? (ends[next].d - from + round) % round : (from - ends[next].d + round) % round;
+      const between = corners.map(([d, p]) => [onward ? ((d - start - from) % round + round) % round : ((from - d + start) % round + round) % round, p]).filter(([d]) => d > 0 && d < gap).sort((a, b) => a[0] - b[0]);
+      ring.push(...between.map(([, p]) => p));
+      k = next;
+    }
+    rings.push(ring);
+  }
+  return { rings, holes };
 }
 
 export function simplify(p, tolerance) {
