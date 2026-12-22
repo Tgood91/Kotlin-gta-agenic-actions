@@ -1,6 +1,7 @@
 export type MapId =
   | 'bow_valley'
   | 'downtown_calgary'
+  | 'frayser_memphis'
   | 'kananaskis_pass'
   | 'chicago_312'
   | 'atlanta_1017'

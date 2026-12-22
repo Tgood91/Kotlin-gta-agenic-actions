@@ -1,6 +1,6 @@
 import { CityPlace, Downtown, VendorKind } from './downtown';
 
-/** Vendors and street jobs in downtown Calgary. Every vendor is made up; stops are real places. */
+/** Vendors and street jobs in the real cities. Every vendor is made up; stops are real places or street corners. */
 export interface CityVendor {
   id: string;
   kind: Exclude<VendorKind, 'garage'>;
@@ -54,7 +54,8 @@ export interface StreetGood {
   base: number;
 }
 
-const NAMES: Record<CityVendor['kind'], Array<{ name: string; pitch: string }>> = {
+type Names = Record<CityVendor['kind'], Array<{ name: string; pitch: string }>>;
+const CALGARY_NAMES: Names = {
   food: [
     { name: 'Smokestack Beef', pitch: 'Brisket off the truck. Hot until it runs out.' },
     { name: 'Golden Dumpling Cart', pitch: 'Twelve to a box, no substitutions.' },
@@ -77,6 +78,29 @@ const NAMES: Record<CityVendor['kind'], Array<{ name: string; pitch: string }>> 
   parcel: [{ name: 'Speedy Loon Parcels', pitch: 'Four doors, one clock.' }],
   tow: [{ name: "Hank's Hook & Tow", pitch: 'Somebody stopped paying for these.' }],
 };
+const FRAYSER_NAMES: Names = {
+  food: [
+    { name: 'Hickory Halo BBQ', pitch: 'Dry rub, slow smoke. The line moves when it moves.' },
+    { name: 'Hot Tamale Wagon', pitch: 'Tied in threes and hotter than July.' },
+    { name: 'Catfish & Crumbs', pitch: 'Fried to order. Slaw comes with it.' },
+    { name: 'Peach Cobbler Cart', pitch: 'Still warm. Take a spoon.' },
+    { name: 'Sweet Tea Junction', pitch: 'Wings by the dozen, tea by the gallon.' },
+  ],
+  market: [
+    { name: 'Cousin Quarters', pitch: 'You did not see me, I did not see you.' },
+    { name: 'The Back Porch', pitch: 'It fell off a barge. Several barges.' },
+    { name: 'Miss Midnight', pitch: 'Cash first. Questions never.' },
+  ],
+  cab: [
+    { name: 'Bluff Hopper Cabs', pitch: 'Keys are in it. Keep the tips.' },
+    { name: 'Nine-O-One Rides', pitch: 'Fares are lined up around the block.' },
+  ],
+  mill: [{ name: 'Hardwood Hollow Mill', pitch: 'Strap it down and take the corners easy.' }],
+  ops: [{ name: 'Dispatch Van 901', pitch: 'We have targets. You have a car.' }],
+  race: [{ name: 'Boulevard Burners', pitch: 'Five checkpoints. No rules worth mentioning.' }],
+  parcel: [{ name: 'Paddlewheel Parcels', pitch: 'Four doors, one clock.' }],
+  tow: [{ name: "Big Lou's Tow", pitch: 'Somebody stopped paying for these.' }],
+};
 const LOOK: Record<CityVendor['kind'], { icon: string; color: number }> = {
   food: { icon: '🌭', color: 0xe8703a },
   market: { icon: '🕶️', color: 0x6d4a8f },
@@ -89,11 +113,12 @@ const LOOK: Record<CityVendor['kind'], { icon: string; color: number }> = {
 };
 
 export function cityVendors(city: Downtown): CityVendor[] {
+  const names = city.id === 'frayser_memphis' ? FRAYSER_NAMES : CALGARY_NAMES;
   const count: Partial<Record<string, number>> = {};
   return city.vendors.flatMap((v) => {
     if (v.kind === 'garage') return [];
     const n = (count[v.kind] = (count[v.kind] ?? -1) + 1);
-    return [{ id: `${v.kind}_${n}`, kind: v.kind, ...NAMES[v.kind][n % NAMES[v.kind].length], ...LOOK[v.kind], x: v.x, z: v.z, stop: v.stop, face: v.face }];
+    return [{ id: `${v.kind}_${n}`, kind: v.kind, ...names[v.kind][n % names[v.kind].length], ...LOOK[v.kind], x: v.x, z: v.z, stop: v.stop, face: v.face }];
   });
 }
 
@@ -120,7 +145,10 @@ const MENUS: FoodItem[][] = [
     { id: 'chai', name: 'Masala chai', price: 25, heal: 10, nitro: 55 },
   ],
 ];
-export const menuFor = (vendorId: string): FoodItem[] => MENUS[(Number(vendorId.split('_')[1]) || 0) % MENUS.length];
+export function menuFor(vendorId: string, city?: Downtown | null): FoodItem[] {
+  const menu = MENUS[(Number(vendorId.split('_')[1]) || 0) % MENUS.length];
+  return city?.id === 'frayser_memphis' ? menu.map((f) => ({ ...f, name: LOCAL_FOOD[f.id] ?? f.name })) : menu;
+}
 
 export const STREET_GOODS: StreetGood[] = [
   { id: 'street_vinyl', name: 'Bootleg records', base: 60 },
@@ -149,14 +177,25 @@ export interface JobOffer {
   title: string;
   about: string;
 }
-export const JOB_OFFERS: Partial<Record<CityVendor['kind'], JobOffer[]>> = {
+const JOB_OFFERS: Partial<Record<CityVendor['kind'], JobOffer[]>> = {
   cab: [{ id: 'cab', title: 'Drive a cab shift', about: 'Pick up fares and drop them where they ask. Fast, smooth rides tip better. Runs until you cancel.' }],
   mill: [{ id: 'lumber', title: 'Haul a lumber load', about: 'Take fresh-cut boards to a building site. Hard hits cost you boards and pay.' }],
-  food: [{ id: 'food_run', title: 'Run food orders', about: 'Pick up from a real downtown kitchen, then make three drops while it is hot.' }],
-  parcel: [{ id: 'parcel', title: 'Deliver four parcels', about: 'Four addresses around downtown, any speed you like.' }],
+  food: [{ id: 'food_run', title: 'Run food orders', about: 'Pick up from a real kitchen, then make three drops while it is hot.' }],
+  parcel: [{ id: 'parcel', title: 'Deliver four parcels', about: 'Four addresses around town, any speed you like.' }],
   race: [{ id: 'race', title: 'Race the Red Mile', about: 'Five checkpoints on real streets against the clock. No need to stop.' }],
   tow: [{ id: 'tow', title: 'Repo a car', about: 'Find the car, hook it up and bring it back to the yard in one piece.' }],
   market: [{ id: 'hot_run', title: 'Make a hot run', about: 'Collect a package and lose the police on the way. Two stars once it is on board.' }],
+};
+
+export function jobOffers(city: Downtown | null, kind: CityVendor['kind']): JobOffer[] {
+  const offers = JOB_OFFERS[kind] ?? [];
+  return city?.id === 'frayser_memphis' ? offers.map((o) => (o.id === 'race' ? { ...o, title: 'Race the Boulevard' } : o)) : offers;
+}
+
+/** Street food named for the city it is sold in: same prices, same effects. */
+const LOCAL_FOOD: Record<string, string> = {
+  brisket: 'Pulled pork sandwich', burnt_ends: 'Dry-rub ribs, full rack', dumplings: 'Half-dozen hot tamales', chili_oil: 'Extra hot sauce',
+  poutine: 'Catfish basket', loaded: 'Catfish and shrimp platter', donuts: 'Peach cobbler', coffee: 'Black coffee', samosas: 'Six honey-gold wings', chai: 'Sweet tea',
 };
 
 const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
@@ -165,13 +204,13 @@ const apart = (a: { x: number; z: number }, b: { x: number; z: number }) => Math
 /** A real place of one of these kinds, within a street-distance band of a point. */
 function place(city: Downtown, kinds: string[], near: { x: number; z: number }, min: number, max: number, not: CityPlace[] = []): CityPlace {
   const fits = (lo: number, hi: number) => city.places.filter((p) => kinds.includes(p.kind) && !not.includes(p) && apart(p, near) >= lo && apart(p, near) <= hi);
-  for (const list of [fits(min, max), fits(min * 0.5, max * 1.8), city.places.filter((p) => !not.includes(p))]) if (list.length) return pick(list);
+  for (const list of [fits(min, max), fits(min * 0.5, max * 1.8), fits(0, Infinity), city.places.filter((p) => !not.includes(p))]) if (list.length) return pick(list);
   throw new Error('No places on the map');
 }
 const stop = (p: CityPlace, label: string, done: string): CityStop => ({ label: `${label} ${p.name}`, x: p.x, z: p.z, done });
 
-const FARE_TO = ['hotel', 'theatre', 'restaurant', 'casino', 'light_rail_station', 'museum', 'shopping_mall', 'hospital', 'library', 'nightclub', 'art_gallery', 'cinema', 'office', 'park'];
-const FARE_FROM = ['hotel', 'office', 'apartment_or_condo', 'light_rail_station', 'bar', 'restaurant'];
+const FARE_TO = ['hotel', 'theatre', 'restaurant', 'casino', 'light_rail_station', 'museum', 'shopping_mall', 'hospital', 'library', 'nightclub', 'art_gallery', 'cinema', 'office', 'park', 'house', 'street_corner'];
+const FARE_FROM = ['hotel', 'office', 'apartment_or_condo', 'light_rail_station', 'bar', 'restaurant', 'house'];
 
 export function planCityJob(city: Downtown, id: CityJobId, from: { x: number; z: number }, vendor?: CityVendor): CityJobPlan {
   const finish = (plan: Omit<CityJobPlan, 'id' | 'pay' | 'seconds'> & { rate: number; base: number; pace: number }): CityJobPlan => {
@@ -191,18 +230,18 @@ export function planCityJob(city: Downtown, id: CityJobId, from: { x: number; z:
       return finish({ title: 'Cab shift', stops: [stop(a, 'Pick up at', `"${b.name}, please."`), stop(b, 'Drop off at', 'Fare paid')], base: 70, rate: 0.16, pace: 11, rep: 12, fragile: 'Ride', repeat: true });
     }
     case 'lumber': {
-      const site = place(city, ['apartment_or_condo', 'office', 'hardware_store'], from, 900, 2400);
+      const site = place(city, ['apartment_or_condo', 'office', 'hardware_store', 'house'], from, 900, 2400);
       return finish({ title: 'Lumber haul', stops: [stop(site, 'Unload at', 'Boards signed for')], base: 260, rate: 0.26, pace: 10, rep: 40, fragile: 'Load' });
     }
     case 'food_run': {
       const kitchen = place(city, ['restaurant', 'fast_food', 'cafe', 'bakery'], from, 60, 500);
       const drops: CityPlace[] = [];
-      for (let i = 0; i < 3; i++) drops.push(place(city, ['apartment_or_condo', 'office', 'hotel'], drops.at(-1) ?? kitchen, 250, 800, drops));
+      for (let i = 0; i < 3; i++) drops.push(place(city, ['apartment_or_condo', 'office', 'hotel', 'house'], drops.at(-1) ?? kitchen, 250, 800, drops));
       return finish({ title: 'Food run', stops: [stop(kitchen, 'Collect at', 'Orders in the bag'), ...drops.map((d) => stop(d, 'Drop at', 'Still hot'))], base: 160, rate: 0.17, pace: 12, rep: 30 });
     }
     case 'parcel': {
       const drops: CityPlace[] = [];
-      for (let i = 0; i < 4; i++) drops.push(place(city, ['office', 'bank', 'post_office', 'apartment_or_condo', 'school', 'library', 'pharmacy'], drops.at(-1) ?? from, 350, 1100, drops));
+      for (let i = 0; i < 4; i++) drops.push(place(city, ['office', 'bank', 'post_office', 'apartment_or_condo', 'school', 'library', 'pharmacy', 'house'], drops.at(-1) ?? from, 350, 1100, drops));
       return finish({ title: 'Parcel route', stops: drops.map((d) => stop(d, 'Deliver to', 'Signed for')), base: 200, rate: 0.17, pace: 12, rep: 38 });
     }
     case 'race': {
@@ -214,16 +253,18 @@ export function planCityJob(city: Downtown, id: CityJobId, from: { x: number; z:
         at = { x: s[0], z: s[1] };
         stops.push({ label: `Checkpoint on ${city.streetAt(s[0], s[1]) || 'the street'}`, x: s[0], z: s[1], done: `Checkpoint ${i + 1} of 5`, rolling: true });
       }
-      return finish({ title: 'Red Mile race', stops, base: 300, rate: 0.12, pace: 17, rep: 60 });
+      return finish({ title: city.id === 'frayser_memphis' ? 'Boulevard race' : 'Red Mile race', stops, base: 300, rate: 0.12, pace: 17, rep: 60 });
     }
     case 'tow': {
-      const car = place(city, ['apartment_or_condo', 'hotel', 'bar', 'supermarket'], from, 500, 1500);
+      const car = place(city, ['apartment_or_condo', 'hotel', 'bar', 'supermarket', 'house'], from, 500, 1500);
       const yard = vendor?.stop ?? [from.x, from.z];
       return finish({ title: 'Repo job', stops: [stop(car, 'Hook the car at', 'Hooked. Bring it in gently.'), { label: 'Back to the tow yard', x: yard[0], z: yard[1], done: 'Car in the yard' }], base: 240, rate: 0.16, pace: 10, rep: 35, fragile: 'Towed car' });
     }
     case 'hot_run': {
-      const a = place(city, ['bar', 'nightclub', 'convenience_store'], from, 300, 1000);
-      const b = place(city, ['light_rail_station', 'gas_station', 'park', 'supermarket'], a, 700, 1800, [a]);
+      // In Frayser these only ever use street corners, never someone's home, school or church
+      const corners = city.places.some((p) => p.kind === 'street_corner') ? ['street_corner'] : null;
+      const a = place(city, corners ?? ['bar', 'nightclub', 'convenience_store'], from, 300, 1000);
+      const b = place(city, corners ?? ['light_rail_station', 'gas_station', 'park', 'supermarket'], a, 700, 1800, [a]);
       return finish({ title: 'Hot run', stops: [stop(a, 'Collect near', 'Got it. Police are on to you!'), stop(b, 'Lose it near', 'Package gone')], base: 420, rate: 0.28, pace: 12, rep: 70, heat: 2 });
     }
   }

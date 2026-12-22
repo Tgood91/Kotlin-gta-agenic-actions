@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CALGARY_MAPS, getMapInfo } from '../game/catalog';
 import { cityVendors } from '../game/cityJobs';
-import { drawCityMap, getDowntown, MAP_CREDIT } from '../game/downtown';
+import { drawCityMap, getCity, MAP_CREDIT } from '../game/downtown';
 import { STANDALONE_SHOPS } from '../game/calgaryCore';
 import { MapLandmark, RoadSegment2D } from '../game/maps';
 import { HudSnapshot, MapId } from '../game/types';
@@ -48,6 +48,16 @@ const SECTOR_GEO_ANCHORS: Record<MapId, SectorGeoAnchor> = {
     pinColor: '#5ec8f2',
     terrainStyle: 'urban',
   },
+  frayser_memphis: {
+    id: 'frayser_memphis',
+    label: 'Frayser, Memphis',
+    regionTag: '901 / TN · Real streets',
+    coordsLabel: '35.2095° N, 89.9990° W',
+    nx: 0.65,
+    ny: 0.66,
+    pinColor: '#9fd46a',
+    terrainStyle: 'urban',
+  },
   chicago_312: {
     id: 'chicago_312',
     label: '312 Loop',
@@ -86,6 +96,8 @@ const ATLAS_ROUTES: Array<[MapId, MapId]> = [
   ['downtown_calgary', 'chicago_312'],
   ['chicago_312', 'island_312_1017'],
   ['chicago_312', 'atlanta_1017'],
+  ['chicago_312', 'frayser_memphis'],
+  ['frayser_memphis', 'atlanta_1017'],
   ['island_312_1017', 'atlanta_1017'],
 ];
 
@@ -139,8 +151,7 @@ function bearingLabel(dx: number, dz: number): string {
 }
 
 function quadrantOf(mapId: MapId, x: number, z: number): string {
-  if (mapId !== 'downtown_calgary') return mapId.replace('_', ' ').toUpperCase();
-  return getDowntown().quadrant(x, z);
+  return getCity(mapId)?.quadrant(x, z) ?? mapId.replace('_', ' ').toUpperCase();
 }
 
 function gridCoord(x: number, z: number, radius: number): string {
@@ -157,8 +168,8 @@ function getIntelForPoint(mapId: MapId, x: number, z: number): {
   shop: string;
   sightline: string;
 } {
-  if (mapId === 'downtown_calgary') {
-    const city = getDowntown();
+  const city = getCity(mapId);
+  if (city) {
     const near = <T extends { x: number; z: number }>(list: T[]) => list.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
     const place = near(city.places);
     const street = city.streetAt(x, z);
@@ -166,7 +177,7 @@ function getIntelForPoint(mapId: MapId, x: number, z: number): {
     const vendor = near(cityVendors(city));
     return {
       zone: `${city.quadrant(x, z)} · ${street || 'off the street'}`,
-      escape: x < -900 ? 'Bow Trail or 14 Street' : z < -400 ? 'Over a Bow River bridge' : x > 500 ? 'Macleod Trail south' : 'Through the back alleys',
+      escape: city.id === 'frayser_memphis' ? (z < -500 ? 'Frayser Boulevard, either way' : x > 1200 ? 'Range Line Road north' : 'Through the back streets') : x < -900 ? 'Bow Trail or 14 Street' : z < -400 ? 'Over a Bow River bridge' : x > 500 ? 'Macleod Trail south' : 'Through the back alleys',
       shop: `${vendor.icon} ${vendor.name}, ${metres(vendor)}`,
       sightline: `Near ${place.name} (${place.kind.replace(/_/g, ' ')}), ${metres(place)}`,
     };
@@ -211,13 +222,14 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
     grid: true,
   });
 
-  const isCity = hud.mapId === 'downtown_calgary';
-  // Middle of the drawn area: the real downtown is not centred on its origin, the Calgary Tower.
-  const midX = isCity ? (getDowntown().bounds.minX + getDowntown().bounds.maxX) / 2 : 0;
-  const midZ = isCity ? (getDowntown().bounds.minZ + getDowntown().bounds.maxZ) / 2 : 0;
+  const city = getCity(hud.mapId);
+  const isCity = !!city;
+  // Middle of the drawn area: the real cities are not centred on their origins.
+  const midX = city ? (city.bounds.minX + city.bounds.maxX) / 2 : 0;
+  const midZ = city ? (city.bounds.minZ + city.bounds.maxZ) / 2 : 0;
 
   // Independent pan & zoom for Tactical GPS Map and World Atlas
-  const [radarZoom, setRadarZoom] = useState(hud.mapId === 'downtown_calgary' ? 1.6 : 1);
+  const [radarZoom, setRadarZoom] = useState(isCity ? 1.6 : 1);
   const [radarPan, setRadarPan] = useState({ x: 0, y: 0 });
   const [hoverWorld, setHoverWorld] = useState<{ x: number; z: number } | null>(null);
   const [waypoint, setWaypoint] = useState<WaypointPin | null>(() => loadWaypoint(hud.mapId));
@@ -427,23 +439,23 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
     ctx.strokeStyle = 'rgba(232, 155, 60, 0.35)';
     ctx.lineWidth = 1.6 / radarZoom;
     ctx.beginPath();
-    if (isCity) {
-      const b = getDowntown().bounds;
+    if (city) {
+      const b = city.bounds;
       ctx.rect(toX(b.minX), toY(b.minZ), (b.maxX - b.minX) * scale, (b.maxZ - b.minZ) * scale);
     } else ctx.arc(0, 0, hud.worldRadius * scale, 0, Math.PI * 2);
     ctx.stroke();
-    if (isCity && layers.roads) {
+    if (city && layers.roads) {
       ctx.save();
       ctx.scale(scale, scale);
       ctx.translate(-midX, -midZ);
-      drawCityMap(ctx, scale * radarZoom, radarZoom > 2.5);
+      drawCityMap(ctx, city, scale * radarZoom, radarZoom > 2.5);
       ctx.restore();
       if (radarZoom >= 6 && layers.landmarks) {
         // Real places, thinned out so the names never pile up
         const used: Array<[number, number]> = [];
         ctx.font = `600 ${9.5 / radarZoom}px "Plus Jakarta Sans", sans-serif`;
         ctx.textAlign = 'center';
-        for (const p of getDowntown().places) {
+        for (const p of city.places) {
           const sx = (toX(p.x) * radarZoom) + radarPan.x;
           const sy = (toY(p.z) * radarZoom) + radarPan.y;
           if (Math.abs(sx) > w / 2 || Math.abs(sy) > h / 2 || used.some((u) => Math.abs(u[0] - sx) < 92 && Math.abs(u[1] - sy) < 24)) continue;
@@ -524,8 +536,8 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
       ctx.lineCap = 'round';
       ctx.setLineDash([7 / radarZoom, 4 / radarZoom]);
       ctx.beginPath();
-      if (isCity) {
-        getDowntown()
+      if (city) {
+        city
           .route(hud.playerX, hud.playerZ, activeGpsTarget.x, activeGpsTarget.z)
           .forEach(([x, z], i) => (i ? ctx.lineTo(toX(x), toY(z)) : ctx.moveTo(toX(x), toY(z))));
       } else {
@@ -1163,7 +1175,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                             : 'bg-white/8 hover:bg-white/15 text-[#dbe4eb]'
                         }`}
                       >
-                        {m.name.split(' ')[0]} {m.id === 'downtown_calgary' ? 'YYC' : ''}
+                        {m.name.split(/[ ,]/)[0]} {m.id === 'downtown_calgary' ? 'YYC' : ''}
                       </button>
                     ))}
                   </div>

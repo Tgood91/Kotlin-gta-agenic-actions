@@ -1,7 +1,8 @@
-// Shared OpenStreetMap reading and geometry. Game coordinates are metres from the Calgary Tower: x east, z south.
+// Shared OpenStreetMap reading and geometry. Game coordinates are metres from the origin (by default the Calgary Tower): x east, z south.
 import { createOSMStream } from "osm-pbf-parser-node";
 
-export const ORIGIN = [-114.0631, 51.0443];
+export let ORIGIN = [-114.0631, 51.0443];
+export const setOrigin = (lonLat) => { ORIGIN = lonLat; };
 const K = 111_320;
 export const project = ([lon, lat]) => [(lon - ORIGIN[0]) * K * Math.cos((ORIGIN[1] * Math.PI) / 180), -(lat - ORIGIN[1]) * K];
 

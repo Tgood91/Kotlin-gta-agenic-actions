@@ -52,6 +52,7 @@ The title screen (`src/components/TitleScreen.tsx`) opens on full-bleed **Grand 
 | Sector ID | Name | Region | Elevation | World Radius | Highlights |
 | --- | --- | --- | --- | --- | --- |
 | `downtown_calgary` | **Downtown Calgary** | 403 / YYC · Real Streets | 1,048 m | `1943` | Calgary Tower & Stephen Avenue, Peace Bridge & Prince's Island, Beltline & 17 Avenue, Saddledome & East Village |
+| `frayser_memphis` | **Frayser, Memphis** | 901 / TN · Real Streets | 90 m | `2456` | Frayser Boulevard strip, Ridgecrest Street, Bluff Lantern Court, Frayser Park |
 | `bow_valley` | **Bow Valley Foothills** | Calgary West · Cozy Mountain Town | 1,185 m | `155` | Timber lodge village, crimson Peace Bridge crossing, alpine garage & sawmill |
 | `kananaskis_pass` | **Kananaskis & Nose Hill Ridge** | Calgary NW · High Alpine Pass | 1,420 m | `165` | Nose Hill radar ridge, glacial tarn loop, timber snow-shed switchbacks |
 | `chicago_312` | **312** | 312 Sector · Lakefront & The Loop | 182 m | `175` | Willis Tower & The Loop, Navy Pier & Cloud Gate Bean, Mt. Fuugee & Geepee woods |
@@ -70,6 +71,15 @@ One game unit is one metre, measured from the Calgary Tower. The area runs from 
 - **Street vehicles**: 29 original designs in `src/game/streetFleet.ts`, from hatchbacks to a fire engine, each with its own size and ride height and denim, canvas or leather seats. They drive in traffic and are not for sale.
 - **Evening light**: a real sunset sky lights the streets and reflects in paint and glass.
 - **Traffic and police** follow the streets, and the map line does too.
+
+### Real Frayser, Memphis
+
+North Memphis on its true streets, 4.9 km by 2.4 km. Travel there from the `M` map.
+
+- **Streets and buildings**: about 109 km of real streets, 30 km of alleys and service roads, and 5,186 buildings with their real outlines. Most heights are estimates.
+- **Made up**: every business that hires you, and Bluff Lantern Court, which gives a real apartment complex a different name and look. Yard trees and most street lamps are filled in, because the map lists few.
+- **Jobs** stop at real places, at an unnumbered home on a street, or at street corners. Hot runs only use street corners.
+- **Loading**: the city downloads when someone first travels there, so it does not slow the start.
 
 Sky and most surface materials come from [ambientCG](https://ambientcg.com) (CC0). The Rockies use the project's own terrain maps.
 

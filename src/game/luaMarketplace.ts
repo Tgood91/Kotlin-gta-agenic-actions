@@ -23,6 +23,7 @@ Marketplace = {
   districtMultipliers = {
     bow_valley       = { Cargo = 0.85, Tuning = 1.00, Tactical = 1.05, Contraband = 1.18, Cosmetics = 1.00, District = 0.90 },
     downtown_calgary = { Cargo = 1.12, Tuning = 0.92, Tactical = 1.00, Contraband = 1.10, Cosmetics = 0.95, District = 1.05 },
+    frayser_memphis  = { Cargo = 0.95, Tuning = 0.90, Tactical = 0.98, Contraband = 0.96, Cosmetics = 0.92, District = 1.12 },
     kananaskis_pass  = { Cargo = 1.24, Tuning = 1.08, Tactical = 0.90, Contraband = 1.28, Cosmetics = 1.15, District = 1.20 },
     chicago_312      = { Cargo = 1.05, Tuning = 0.88, Tactical = 0.95, Contraband = 0.84, Cosmetics = 0.90, District = 1.15 },
     atlanta_1017     = { Cargo = 0.92, Tuning = 0.85, Tactical = 0.92, Contraband = 0.82, Cosmetics = 0.88, District = 1.18 },

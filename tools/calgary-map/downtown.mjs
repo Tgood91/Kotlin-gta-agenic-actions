@@ -1,12 +1,16 @@
-// Builds src/game/downtown.json: the drivable downtown, from the Bow River to 17 Avenue, at true size.
-// Usage: node downtown.mjs <calgary.osm.pbf>
+// Builds a drivable city at true size: src/game/downtown.json (Calgary) or src/game/frayser.json (Memphis).
+// Usage: node downtown.mjs <city.osm.pbf> [calgary|frayser]
 import { writeFileSync } from "node:fs";
-import { area, clipper, contains, isPark, isWater, load, pack, project, simplify } from "./osm.mjs";
+import { area, clipper, contains, isPark, isWater, load, pack, project, setOrigin, simplify } from "./osm.mjs";
+import { CITIES } from "./cities.mjs";
 
-const file = process.argv[2];
-if (!file) throw new Error("Usage: node downtown.mjs <calgary.osm.pbf>");
+const [, , file, cityName = "calgary"] = process.argv;
+const CITY = CITIES[cityName];
+if (!file || !CITY) throw new Error(`Usage: node downtown.mjs <city.osm.pbf> [${Object.keys(CITIES).join("|")}]`);
+setOrigin(CITY.origin);
+const LL = ([lat, lon]) => project([lon, lat]);
 
-const BOUNDS = [...project([-114.0955, 51.0566]), ...project([-114.04, 51.0362])];
+const BOUNDS = CITY.corners.flatMap(LL);
 const clip = clipper(BOUNDS);
 const CAR = 1.9; // clearance a car needs, slightly more than the game's collision radius
 
@@ -15,10 +19,8 @@ const ROAD = { motorway: 0, trunk: 0, motorway_link: 0, trunk_link: 0, primary: 
 const LANES = { motorway: 3, trunk: 3, primary: 4, secondary: 3, tertiary: 3, residential: 2, unclassified: 2, living_street: 2, busway: 2 };
 function roadClass(t) {
   if (t.area === "yes") return -1;
-  // Transit and walking streets that are fun to drive: 7 Avenue, Stephen Avenue and the Peace Bridge.
-  if (/^7 Avenue|^8 Avenue/.test(t.name ?? "") && ["service", "pedestrian", "busway"].includes(t.highway)) return 4;
-  if (/Peace Bridge/.test(`${t.name ?? ""} ${t["bridge:name"] ?? ""}`) && ["footway", "cycleway", "path"].includes(t.highway)) return 4;
-  if (t.highway === "service") return t.service === "alley" ? 3 : -1;
+  if (CITY.walk(t)) return 4;
+  if (t.highway === "service") return CITY.service(t) ? 3 : -1;
   return ROAD[t.highway] ?? -1;
 }
 function roadWidth(t, c) {
@@ -45,9 +47,11 @@ const propOf = (t) => (t.highway === "street_lamp" ? 0 : t.highway === "traffic_
 const isTrack = (t) => ["light_rail", "rail"].includes(t.railway) && (!t.tunnel || t.tunnel === "no") && !t.service;
 const isBuilding = (t) => t.building && t.building !== "no" && !["roof", "carport", "bridge", "service", "construction", "container", "guardhouse", "toilets"].includes(t.building) && t.location !== "underground" && !(Number(t.layer) < 0);
 
+const isWood = (t) => !!CITY.fill && (t.natural === "wood" || t.landuse === "forest");
+
 const osm = await load(file, {
-  way: (t) => (t.highway ? roadClass(t) >= 0 : isBuilding(t) || isPark(t) || isWater(t) || isTrack(t) || !!placeKind(t)),
-  relation: (t) => isBuilding(t) || isPark(t) || isWater(t),
+  way: (t) => (t.highway ? roadClass(t) >= 0 : isWood(t) || isBuilding(t) || isPark(t) || isWater(t) || isTrack(t) || !!placeKind(t)),
+  relation: (t) => isWood(t) || isBuilding(t) || isPark(t) || isWater(t),
   node: (t) => !!placeKind(t) || propOf(t) >= 0,
 });
 
@@ -86,8 +90,11 @@ const water = areasOf(isWater, 0.6, 80), parks = areasOf((t) => isPark(t) && !is
 const inWater = (q) => water.some((w) => w.rings.reduce((n, r) => n + contains(r, q), 0) % 2 === 1);
 
 // ---- Buildings ----
-const KINDS = ["glass", "brick", "house", "tower", "dome"];
+const KINDS = CITY.kinds, HEIGHTS = CITY.heights;
 const LOW = ["house", "detached", "garage", "garages", "shed", "semidetached_house", "terrace"];
+const middle = (p) => p.reduce((m, q) => [m[0] + q[0] / p.length, m[1] + q[1] / p.length], [0, 0]);
+const courtBox = CITY.court && [LL([CITY.court.box[2], CITY.court.box[1]]), LL([CITY.court.box[0], CITY.court.box[3]])];
+const inCourt = (q, t) => !!courtBox && CITY.court.types.includes(t.building) && q[0] > courtBox[0][0] && q[0] < courtBox[1][0] && q[1] > courtBox[0][1] && q[1] < courtBox[1][1];
 const buildings = [];
 for (const a of [...osm.ways.filter((w) => isBuilding(w.t) && !w.t.highway).map((w) => ({ outer: [w.id], t: w.t })), ...osm.multi.filter((m) => isBuilding(m.t))]) {
   const t = a.t;
@@ -96,10 +103,12 @@ for (const a of [...osm.ways.filter((w) => isBuilding(w.t) && !w.t.highway).map(
     const ring = simplify([...r, r[0]], 0.35).slice(0, -1), size = area(ring);
     if (ring.length < 3 || size < 25) continue;
     const tagged = Number.parseFloat(t.height) || (Number.parseFloat(t["building:levels"]) || 0) * 3.4;
-    const guess = /garage|shed/.test(t.building) ? 3 : LOW.includes(t.building) ? 7 : t.building === "apartments" ? 15 : size > 1500 ? 12 : 8;
+    const low = LOW.includes(t.building) || (t.building === "yes" && !t.name && size < (HEIGHTS.smallIsHouse ?? 0));
+    const guess = /garage|shed/.test(t.building) ? 3 : low ? HEIGHTS.house : t.building === "apartments" ? HEIGHTS.apartments : size > 1500 ? HEIGHTS.big : HEIGHTS.other;
     const h = Math.min(260, Math.max(3, tagged || guess));
-    const kind = t.name === "Calgary Tower" ? 3 : /Saddledome/.test(t.name ?? "") ? 4 : h > 34 || t.building === "office" ? 0 : LOW.includes(t.building) && h < 11 ? 2 : 1;
-    buildings.push({ h, kind, ring, name: t.name ?? "", t, box: ring.reduce((b, [x, z]) => [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)], [1e9, 1e9, -1e9, -1e9]) });
+    const court = inCourt(middle(ring), t);
+    const kind = court ? KINDS.indexOf("court") : CITY.kindOf(t) >= 0 ? CITY.kindOf(t) : h > 34 || t.building === "office" ? 0 : low && h < 11 ? 2 : 1;
+    buildings.push({ h, kind, ring, name: court ? CITY.court.name : t.name ?? "", t, box: ring.reduce((b, [x, z]) => [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)], [1e9, 1e9, -1e9, -1e9]) });
   }
 }
 
@@ -111,7 +120,7 @@ const over = buildings.filter((b) => b.open);
 const solid = buildings.filter((b) => !b.open);
 const drawn = buildings.filter((b) => !b.open || b.h > 9);
 
-// ---- Can a car get there? Flood out from the Calgary Tower's front door on a half-metre-accurate grid ----
+// ---- Can a car get there? Flood out from the middle of the city on a half-metre-accurate grid ----
 const CELL = 1, gw = Math.ceil((BOUNDS[2] - BOUNDS[0]) / CELL), gh = Math.ceil((BOUNDS[3] - BOUNDS[1]) / CELL);
 const blocked = new Uint8Array(gw * gh);
 const at = ([x, z]) => Math.min(gh - 1, Math.max(0, Math.floor((z - BOUNDS[1]) / CELL))) * gw + Math.min(gw - 1, Math.max(0, Math.floor((x - BOUNDS[0]) / CELL)));
@@ -129,7 +138,7 @@ const stamp = (q, r, value, only) => { for (let dz = -r; dz <= r; dz += CELL) fo
 for (const e of edges) if (e.line.some(inWater) || e.bridge) for (const q of walk(e.line, 1)) stamp(q, e.w / 2 + CAR, 0, 1);
 for (const b of solid) { mark(b.ring, () => 2); for (const q of walk([...b.ring, b.ring[0]], 1)) stamp(q, CAR - 0.5, 2, 0); }
 const seen = new Uint8Array(gw * gh);
-const start = nodes.reduce((best, q) => (Math.hypot(q[0], q[1] - 60) < Math.hypot(best[0], best[1] - 60) && !blocked[at(q)] ? q : best), [1e9, 1e9]);
+const start = nodes.reduce((best, q) => (Math.hypot(q[0] - CITY.start[0], q[1] - CITY.start[1]) < Math.hypot(best[0] - CITY.start[0], best[1] - CITY.start[1]) && !blocked[at(q)] ? q : best), [1e9, 1e9]);
 const queue = new Int32Array(gw * gh);
 let head = 0, tail = 0;
 queue[tail++] = at(start); seen[at(start)] = 1;
@@ -150,30 +159,45 @@ const kerb = (q, classes = [1, 2]) => {
   }
   return best;
 };
-const middle = (p) => p.reduce((m, q) => [m[0] + q[0] / p.length, m[1] + q[1] / p.length], [0, 0]);
 const found = new Map();
 for (const f of [...osm.features, ...osm.ways.filter((w) => !w.t.highway && placeKind(w.t)).map((w) => ({ p: middle(osm.line(w.id)), t: w.t }))]) {
   if (!placeKind(f.t) || !clip.inside(f.p)) continue;
+  if (CITY.court && placeKind(f.t) === "apartment_or_condo") continue; // people's homes keep their names out of it
   const id = `${f.t.name}|${placeKind(f.t)}`;
   if (found.has(id)) continue;
   const k = kerb(f.p);
   if (k && k.d < 90 && seen[at(k.p)]) found.set(id, { name: f.t.name, kind: placeKind(f.t), stop: k.p });
 }
 const places = [...found.values()];
+if (CITY.court) {
+  const mid = middle(buildings.filter((b) => KINDS[b.kind] === "court").map((b) => middle(b.ring)));
+  places.push({ name: CITY.court.name, kind: "apartment_or_condo", stop: kerb(mid).p });
+}
+if (CITY.fill) {
+  // One home per street, never a real address, and named corners well apart from each other
+  const longest = new Map();
+  for (const e of edges) if (e.clear && e.c === 2 && e.name && length(e.line) > (longest.has(e.name) ? length(longest.get(e.name).line) : 40)) longest.set(e.name, e);
+  for (const [name, e] of longest) {
+    const w = walk(e.line, 2), k = kerb(w[w.length >> 1]);
+    if (seen[at(k.p)]) places.push({ name: `Home on ${name}`, kind: "house", stop: k.p });
+  }
+  const meets = nodes.map(() => new Set());
+  for (const e of edges) if (e.clear && e.c < 3 && e.c > 0 && e.name) { meets[e.a].add(e.name); meets[e.b].add(e.name); }
+  const picked = [];
+  nodes.forEach((q, i) => {
+    if (meets[i].size < 2 || !seen[at(q)] || !clip.inside([q[0] - 30, q[1] - 30]) || !clip.inside([q[0] + 30, q[1] + 30]) || picked.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 220)) return;
+    picked.push(q);
+    places.push({ name: [...meets[i]].slice(0, 2).join(" & "), kind: "street_corner", stop: q });
+  });
+}
 
 // ---- Vendors: made-up businesses, placed on open ground beside real streets ----
-const LL = (lat, lon) => project([lon, lat]);
-const VENDORS = [
-  ["garage", LL(51.0428, -114.0655)], ["cab", LL(51.0454, -114.0605)], ["cab", LL(51.0386, -114.0735)],
-  ["food", LL(51.0459, -114.0705)], ["food", LL(51.0383, -114.0800)], ["food", LL(51.0480, -114.0545)], ["food", LL(51.0405, -114.0660)], ["food", LL(51.0500, -114.0725)],
-  ["market", LL(51.0419, -114.0755)], ["market", LL(51.0459, -114.0475)], ["market", LL(51.0478, -114.0900)],
-  ["mill", LL(51.0407, -114.0470)], ["ops", LL(51.0465, -114.0625)], ["race", LL(51.0375, -114.0640)], ["parcel", LL(51.0440, -114.0850)], ["tow", LL(51.0425, -114.0560)],
-];
 const clearAround = (q, r) => { for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) { const p = [q[0] + dx, q[1] + dz]; if (!clip.inside(p) || blocked[at(p)] || !seen[at(p)]) return false; } return true; };
 const roadSamples = edges.flatMap((e) => walk(e.line, 4).map((p) => ({ p, w: e.w })));
 const offRoad = (q, r) => roadSamples.every((s) => Math.hypot(s.p[0] - q[0], s.p[1] - q[1]) > s.w / 2 + r);
 const taken = [];
-const vendors = VENDORS.map(([kind, q]) => {
+const vendors = CITY.vendors.map(([kind, ...latLon]) => {
+  const q = LL(latLon);
   const size = kind === "garage" || kind === "mill" ? 9 : 4;
   let best = null, bestD = 1e9;
   for (const e of edges) if (e.clear && (e.c === 1 || e.c === 2)) for (let i = 1; i < e.line.length; i++) {
@@ -191,6 +215,30 @@ const vendors = VENDORS.map(([kind, q]) => {
 
 // Lamps, lights, benches and stops keep their real spots, nudged onto the kerb if they were mapped on the road itself.
 const props = PROPS.map(() => []);
+if (CITY.fill) {
+  let seed = 901;
+  const random = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) / 16777216; };
+  for (const b of solid) if (KINDS[b.kind] === "house" || KINDS[b.kind] === "court") for (let k = 0; k < (KINDS[b.kind] === "court" ? 3 : 2); k++) {
+    const [x, z] = middle(b.ring), a = random() * Math.PI * 2, r = 10 + random() * 9, p = [x + Math.cos(a) * r, z + Math.sin(a) * r];
+    if (random() < CITY.fill.treeChance && clip.inside(p) && !blocked[at(p)] && offRoad(p, 2.5)) osm.features.push({ p, t: { natural: "tree" } });
+  }
+  for (const wood of areasOf(isWood, 1, 400)) {
+    const all = wood.rings.flat(), [x0, x1] = [Math.min(...all.map((q) => q[0])), Math.max(...all.map((q) => q[0]))], [z0, z1] = [Math.min(...all.map((q) => q[1])), Math.max(...all.map((q) => q[1]))];
+    for (let x = x0; x < x1; x += CITY.fill.woodEvery) for (let z = z0; z < z1; z += CITY.fill.woodEvery) {
+      const p = [x + random() * CITY.fill.woodEvery, z + random() * CITY.fill.woodEvery];
+      if (clip.inside(p) && wood.rings.reduce((n, r) => n + contains(r, p), 0) % 2 === 1 && !blocked[at(p)] && offRoad(p, 3)) osm.features.push({ p, t: { natural: "tree" } });
+    }
+  }
+  const lamps = osm.features.filter((f) => propOf(f.t) === 0).map((f) => f.p);
+  for (const e of edges) if (e.clear && (e.c === 1 || e.c === 2)) walk(e.line, 4).forEach((q, i, w) => {
+    const o = w[i - 1] ?? w[i + 1];
+    if (!o || lamps.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < CITY.fill.lampEvery)) return;
+    const l = Math.hypot(q[0] - o[0], q[1] - o[1]) || 1, off = e.w / 2 + 1, p = [q[0] - ((q[1] - o[1]) / l) * off, q[1] + ((q[0] - o[0]) / l) * off];
+    if (blocked[at(p)] || !offRoad(p, 0.6)) return;
+    lamps.push(p);
+    osm.features.push({ p, t: { highway: "street_lamp" } });
+  });
+}
 for (const f of osm.features) {
   const kind = propOf(f.t);
   if (kind < 0 || !clip.inside(f.p) || blocked[at(f.p)] === 2) continue;
@@ -228,10 +276,10 @@ function route(from, to) {
   return out;
 }
 const nearestNode = (q) => nodes.reduce((b, p, i) => (next[i].length > 1 && Math.hypot(p[0] - q[0], p[1] - q[1]) < Math.hypot(nodes[b][0] - q[0], nodes[b][1] - q[1]) ? i : b), next.findIndex((l) => l.length > 1));
-const corners = [LL(51.0478, -114.0800), LL(51.0478, -114.0600), LL(51.0420, -114.0590), LL(51.0378, -114.0640), LL(51.0378, -114.0800), LL(51.0430, -114.0830)].map(nearestNode);
+const corners = CITY.circuit.map(LL).map(nearestNode);
 const circuit = simplify(corners.flatMap((n, i) => route(n, corners[(i + 1) % corners.length])), 0.5);
 // Meeting points for ops and roadblocks: junctions near the core.
-const spots = [[-350, -250], [300, -250], [-700, 150], [250, 250], [-300, 450], [-800, 550], [-650, -300], [50, 600], [-120, 120], [420, 40]].map((q) => nodes[nearestNode(q)]);
+const spots = CITY.spots.map((q) => nodes[nearestNode(q)]);
 
 const flat = (l) => l.map((q) => q.map((v) => Math.round(v * 10) / 10));
 const out = {
@@ -249,7 +297,7 @@ const out = {
   vendors: vendors.map((v) => [v.kind, ...flat([v.p, v.stop]).flat(), Math.round(v.face * 1000) / 1000]),
   circuit: pack(circuit), spots: flat(spots),
 };
-writeFileSync(new URL("../../src/game/downtown.json", import.meta.url), JSON.stringify(out));
+writeFileSync(new URL(`../../src/game/${CITY.out}`, import.meta.url), JSON.stringify(out));
 const drive = edges.filter((e) => e.c < 3), km = (l) => +(l.reduce((s, e) => s + length(e.line), 0) / 1000).toFixed(1);
 console.log({ bounds: out.bounds, start: start.map(Math.round), nodes: nodes.length, edges: edges.length, km: Object.fromEntries(CLASSES.map((c, i) => [c, km(edges.filter((e) => e.c === i))])), buildings: drawn.length, dropped: buildings.length - drawn.length, places: places.length, circuit: circuit.length, circuitKm: length(circuit) / 1000 });
 console.log("streets cut off:", km(drive.filter((e) => !e.clear)), "km of", km(drive), "| alleys cut off:", km(cutOff.filter((e) => e.c === 3)));
