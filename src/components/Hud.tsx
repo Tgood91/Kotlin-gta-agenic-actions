@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getMapInfo, getWeaponSpec } from '../game/catalog';
-import { drawCityMap, getDowntown } from '../game/downtown';
+import { Downtown, drawCityMap, getCity } from '../game/downtown';
 import { GitHubSyncReport } from '../game/githubSync';
 import { MapLandmark, RoadSegment2D } from '../game/maps';
 import { getOnFootWeaponSpec } from '../game/onFootWeapons';
@@ -29,11 +29,12 @@ interface HudProps {
 }
 
 const CITY_SCALE = 0.6; // pixels per metre in the pre-drawn city picture
-let cityPicture: HTMLCanvasElement | null = null;
-function getCityPicture(): HTMLCanvasElement {
-  if (cityPicture) return cityPicture;
-  const { minX, minZ, maxX, maxZ } = getDowntown().bounds;
-  cityPicture = document.createElement('canvas');
+const cityPictures = new WeakMap<Downtown, HTMLCanvasElement>();
+function getCityPicture(city: Downtown): HTMLCanvasElement {
+  const ready = cityPictures.get(city);
+  if (ready) return ready;
+  const { minX, minZ, maxX, maxZ } = city.bounds;
+  const cityPicture = document.createElement('canvas');
   cityPicture.width = (maxX - minX) * CITY_SCALE;
   cityPicture.height = (maxZ - minZ) * CITY_SCALE;
   const ctx = cityPicture.getContext('2d')!;
@@ -41,19 +42,20 @@ function getCityPicture(): HTMLCanvasElement {
   ctx.fillRect(0, 0, cityPicture.width, cityPicture.height);
   ctx.scale(CITY_SCALE, CITY_SCALE);
   ctx.translate(-minX, -minZ);
-  drawCityMap(ctx, CITY_SCALE, true);
+  drawCityMap(ctx, city, CITY_SCALE, true);
+  cityPictures.set(city, cityPicture);
   return cityPicture;
 }
 
 /** Street map around the player: route, vendors, targets and police. */
-function drawCityMiniMap(ctx: CanvasRenderingContext2D, size: number, hud: HudSnapshot, zoom: number, landmarks: MapLandmark[]): void {
-  const { minX, minZ } = getDowntown().bounds;
+function drawCityMiniMap(ctx: CanvasRenderingContext2D, city: Downtown, size: number, hud: HudSnapshot, zoom: number, landmarks: MapLandmark[]): void {
+  const { minX, minZ } = city.bounds;
   const scale = (size / 420) * zoom;
   const toX = (x: number) => size / 2 + (x - hud.playerX) * scale;
   const toY = (z: number) => size / 2 + (z - hud.playerZ) * scale;
   ctx.fillStyle = '#10171c';
   ctx.fillRect(0, 0, size, size);
-  const picture = getCityPicture();
+  const picture = getCityPicture(city);
   ctx.drawImage(picture, toX(minX), toY(minZ), (picture.width / CITY_SCALE) * scale, (picture.height / CITY_SCALE) * scale);
   if (hud.route) {
     ctx.strokeStyle = '#c084fc';
@@ -140,7 +142,7 @@ export const Hud: React.FC<HudProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const city = hud.mapId === 'downtown_calgary';
+    const city = getCity(hud.mapId);
     const ratio = city ? 1 : 2;
     const w = canvas.width / ratio;
     const h = canvas.height / ratio;
@@ -153,7 +155,7 @@ export const Hud: React.FC<HudProps> = ({
     const toY = (wz: number) => h / 2 + (wz - centerZ) * scale;
 
     ctx.clearRect(0, 0, w, h);
-    if (city) drawCityMiniMap(ctx, w, hud, mapZoom, landmarks);
+    if (city) drawCityMiniMap(ctx, city, w, hud, mapZoom, landmarks);
     else {
     ctx.fillStyle = '#141d24';
     ctx.fillRect(0, 0, w, h);
@@ -429,7 +431,7 @@ export const Hud: React.FC<HudProps> = ({
             title="Drag to move minimap"
           >
             <span className="truncate max-w-[54px]">
-              {calgaryQuadrant ? `YYC ${calgaryQuadrant}` : mapInfo.name.split(' ')[0]}
+              {calgaryQuadrant ? `${getCity(hud.mapId)?.code} ${calgaryQuadrant}` : mapInfo.name.split(' ')[0]}
             </span>
             <div className="flex items-center gap-0.5">
               <button
@@ -462,10 +464,10 @@ export const Hud: React.FC<HudProps> = ({
             width={212}
             height={212}
             onClick={onOpenMap}
-            className={`rounded-lg block cursor-pointer ${hud.mapId === 'downtown_calgary' ? 'w-[132px] h-[132px] [@media(max-height:480px)]:w-[72px] [@media(max-height:480px)]:h-[72px]' : 'w-[106px] h-[106px]'}`}
+            className={`rounded-lg block cursor-pointer ${getCity(hud.mapId) ? 'w-[132px] h-[132px] [@media(max-height:480px)]:w-[72px] [@media(max-height:480px)]:h-[72px]' : 'w-[106px] h-[106px]'}`}
             title="Tap to open World Atlas (M)"
           />
-          {hud.mapId === 'downtown_calgary' && (
+          {getCity(hud.mapId) && (
             <div className="w-[132px] [@media(max-height:480px)]:w-[72px] pt-1 leading-tight">
               <div className="text-[11px] font-bold text-[#f6f3ed] truncate">{hud.street || 'Off street'}</div>
               <div className="text-[8px] text-[#8fa2af] whitespace-nowrap">

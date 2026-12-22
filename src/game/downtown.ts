@@ -1,8 +1,10 @@
 import rawDowntown from './downtown.json?raw';
+import frayserUrl from './frayser.json?url';
+import type { MapId } from './types';
 
 /**
- * The real downtown Calgary, from the Bow River to 17 Avenue at true size (1 unit = 1 metre from the
- * Calgary Tower; x east, z south). Built by tools/calgary-map/downtown.mjs from OpenStreetMap data.
+ * Real cities at true size (1 unit = 1 metre; x east, z south): downtown Calgary, measured from the
+ * Calgary Tower, and Frayser in Memphis. Built by tools/calgary-map/downtown.mjs from OpenStreetMap data.
  * Map data © OpenStreetMap contributors, ODbL. Keep that credit visible wherever the map is shown.
  */
 export const MAP_CREDIT = '© OpenStreetMap contributors';
@@ -23,7 +25,7 @@ export interface CityEdge {
   length: number;
 }
 export interface CityBuilding {
-  kind: 'glass' | 'brick' | 'house' | 'tower' | 'dome';
+  kind: 'glass' | 'brick' | 'house' | 'tower' | 'dome' | 'court';
   height: number;
   /** Cars pass underneath it. */
   open: boolean;
@@ -83,6 +85,8 @@ export interface SolidHit {
   hit: boolean;
 }
 
+export type CityId = Extract<MapId, 'downtown_calgary' | 'frayser_memphis'>;
+
 export class Downtown {
   readonly bounds: { minX: number; minZ: number; maxX: number; maxZ: number };
   readonly nodes: Point[];
@@ -104,8 +108,8 @@ export class Downtown {
   private readonly solidCells = new Map<number, number[]>();
   private readonly roadCells = new Map<number, Array<[number, number]>>();
 
-  constructor() {
-    const raw = JSON.parse(rawDowntown);
+  constructor(readonly id: CityId, json: string) {
+    const raw = JSON.parse(json);
     const [minX, minZ, maxX, maxZ] = raw.bounds;
     this.bounds = { minX, minZ, maxX, maxZ };
     this.nodes = unpack(raw.nodes);
@@ -218,6 +222,26 @@ export class Downtown {
       if (Math.hypot(x - p[0] - u * dx, z - p[1] - u * dz) < e.width / 2 + extra) return true;
     }
     return false;
+  }
+
+  /** The closest point on a drivable street, if one is within about 40 m. */
+  roadNear(x: number, z: number): { x: number; z: number; d: number; width: number } | null {
+    let best: { x: number; z: number; d: number; width: number } | null = null;
+    for (let gx = -1; gx <= 1; gx++) {
+      for (let gz = -1; gz <= 1; gz++) {
+        for (const [i, s] of this.roadCells.get(cellKey(x + gx * CELL, z + gz * CELL)) ?? []) {
+          const e = this.edges[i];
+          const [p, q] = [e.pts[s - 1], e.pts[s]];
+          const dx = q[0] - p[0];
+          const dz = q[1] - p[1];
+          const u = Math.max(0, Math.min(1, ((x - p[0]) * dx + (z - p[1]) * dz) / (dx * dx + dz * dz || 1)));
+          const [px, pz] = [p[0] + u * dx, p[1] + u * dz];
+          const d = Math.hypot(x - px, z - pz);
+          if (!best || d < best.d) best = { x: px, z: pz, d, width: e.width };
+        }
+      }
+    }
+    return best;
   }
 
   /** Name of the street underfoot, or the nearest one within a few metres. */
@@ -404,15 +428,39 @@ export class Downtown {
     return [[x, z], ...out.slice(from), [toX, toZ]];
   }
 
+  /** Shown on the map: 'YYC SW' in Calgary, '901 NE' in Frayser. */
+  get code(): string {
+    return this.id === 'frayser_memphis' ? '901' : 'YYC';
+  }
+
   quadrant(x: number, z: number): string {
+    if (this.id === 'frayser_memphis') return `${z < 0 ? 'N' : 'S'}${x < 0 ? 'W' : 'E'}`;
     const tag = this.streetAt(x, z).match(/ (NW|NE|SW|SE)$/)?.[1];
     if (tag) return tag;
     return `${z < -900 ? 'N' : 'S'}${x < 60 ? 'W' : 'E'}`;
   }
 }
 
-let shared: Downtown | null = null;
-export const getDowntown = (): Downtown => (shared ??= new Downtown());
+const cities = new Map<MapId, Downtown>();
+export const isCityMap = (id: MapId): id is CityId => id === 'downtown_calgary' || id === 'frayser_memphis';
+
+/** The city for a map, or null if the map is not a real city or has not been fetched yet. */
+export function getCity(id: MapId): Downtown | null {
+  const city = cities.get(id);
+  if (city || id !== 'downtown_calgary') return city ?? null;
+  const made = new Downtown(id, rawDowntown);
+  cities.set(id, made);
+  return made;
+}
+
+/** Frayser is only fetched when someone goes there, so it never slows the first start. */
+export async function fetchCity(id: MapId): Promise<void> {
+  if (!isCityMap(id) || getCity(id)) return;
+  const answer = await fetch(frayserUrl);
+  if (!answer.ok) throw new Error(`City data: HTTP ${answer.status}`);
+  const json = await answer.text();
+  if (!cities.has(id)) cities.set(id, new Downtown(id, json));
+}
 
 /** Follows streets junction by junction, keeping right. Used by traffic, police and pursuing enemies. */
 export class StreetRider {
@@ -517,11 +565,11 @@ export interface CityMapPaths {
   tracks: Path2D;
 }
 
-let paths: CityMapPaths | null = null;
+const paths = new WeakMap<Downtown, CityMapPaths>();
 /** Ready-made outlines for the minimap and the full map, in world metres. */
-export function getCityMapPaths(): CityMapPaths {
-  if (paths) return paths;
-  const city = getDowntown();
+export function getCityMapPaths(city: Downtown): CityMapPaths {
+  const ready = paths.get(city);
+  if (ready) return ready;
   const trace = (path: Path2D, pts: Point[], close: boolean) => {
     pts.forEach(([x, z], i) => (i ? path.lineTo(x, z) : path.moveTo(x, z)));
     if (close) path.closePath();
@@ -537,12 +585,14 @@ export function getCityMapPaths(): CityMapPaths {
     city.edges.filter((e) => e.cls === cls).forEach((e) => trace(path, e.pts, false));
     return { path, cls, width: [15, 14, 9, 5, 8][cls] };
   });
-  return (paths = { water, parks, roads, tracks });
+  const made = { water, parks, roads, tracks };
+  paths.set(city, made);
+  return made;
 }
 
 /** Draws the city under markers. The canvas must already be scaled to world metres. */
-export function drawCityMap(ctx: CanvasRenderingContext2D, pixelsPerMetre: number, showAlleys: boolean): void {
-  const m = getCityMapPaths();
+export function drawCityMap(ctx: CanvasRenderingContext2D, city: Downtown, pixelsPerMetre: number, showAlleys: boolean): void {
+  const m = getCityMapPaths(city);
   ctx.fillStyle = '#22402c';
   ctx.fill(m.parks, 'evenodd');
   ctx.fillStyle = '#2b6c94';

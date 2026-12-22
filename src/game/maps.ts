@@ -25,7 +25,8 @@ import {
 } from './models';
 import type { CityVendor } from './cityJobs';
 import type { Downtown } from './downtown';
-import { buildDowntown } from './downtownWorld';
+import { isCityMap } from './downtown';
+import { buildCity } from './downtownWorld';
 import { ProceduralTextureSet } from './textures';
 import { MapId } from './types';
 
@@ -152,7 +153,7 @@ function isNearRoadOrCenter(
 }
 
 export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): BuiltCalgaryMap {
-  if (mapId === 'downtown_calgary') return buildDowntown(textures);
+  if (isCityMap(mapId)) return buildCity(mapId, textures);
   const info = getMapInfo(mapId);
   const root = new THREE.Group();
   const colliders: BoxCollider[] = [];
@@ -653,7 +654,7 @@ export function buildCalgaryMap(mapId: MapId, textures: ProceduralTextureSet): B
     root.add(capitol);
     addBoxCollider(colliders, 28, 4, 10.5, 8);
     clearZones.push({ x: 28, z: 4, r: 18 });
-    landmarks.push({ x: 28, z: 4, label: 'State Capitol · 404' });
+    landmarks.push({ x: 28, z: 4, label: 'State Capitol' });
 
     // Georgia Aquarium in NW Midtown
     const aquarium = createGeorgiaAquarium();

@@ -31,7 +31,7 @@ import {
   StreetGood,
   streetPrice,
 } from './cityJobs';
-import { Point, pursue, StreetRider, wander } from './downtown';
+import { fetchCity, getCity, isCityMap, Point, pursue, StreetRider, wander } from './downtown';
 import { LuaMarketItem } from './types';
 import { buildCalgaryMap, BuiltCalgaryMap } from './maps';
 import {
@@ -767,7 +767,25 @@ export class ChinookGameEngine {
     this.emitHud();
   }
 
+  /** True if a map can be built now. If not, fetches its city data and then calls `go`. */
+  private ready(mapId: MapId, go: () => void): boolean {
+    if (!isCityMap(mapId) || getCity(mapId)) return true;
+    const name = getMapInfo(mapId).name;
+    this.showToast(`Travelling to ${name}...`, 'info');
+    this.emitHud();
+    fetchCity(mapId).then(
+      () => !this.disposed && go(),
+      () => {
+        if (this.disposed) return;
+        this.showToast(`Could not load ${name}. Check your connection and try again.`, 'warn');
+        this.emitHud();
+      },
+    );
+    return false;
+  }
+
   public switchMap(mapId: MapId): void {
+    if (!this.ready(mapId, () => this.switchMap(mapId))) return;
     this.loadMap(mapId, true);
     this.save.currentMap = mapId;
     this.commitSave();
@@ -1027,7 +1045,7 @@ export class ChinookGameEngine {
 
   public startJob(jobId: string): void {
     const spec = JOBS.find((j) => j.id === jobId);
-    if (!spec) return;
+    if (!spec || !this.ready(spec.mapId, () => this.startJob(jobId))) return;
     if (this.save.currentMap !== spec.mapId) {
       this.loadMap(spec.mapId, true);
       this.save.currentMap = spec.mapId;
@@ -1064,6 +1082,7 @@ export class ChinookGameEngine {
     const spec = OPS.find((o) => o.id === opId);
     if (!spec) return false;
     if (this.save.rep < spec.repRequired) return false;
+    if (!this.ready(spec.mapId, () => this.startOp(opId))) return true;
 
     if (this.save.currentMap !== spec.mapId) {
       this.loadMap(spec.mapId, true);
@@ -1489,6 +1508,11 @@ export class ChinookGameEngine {
   }
 
   private loadMap(mapId: MapId, resetCar: boolean): void {
+    if (isCityMap(mapId) && !getCity(mapId)) {
+      // An imported save, or a failed download at start: wait downtown until the city arrives
+      this.ready(mapId, () => this.switchMap(mapId));
+      mapId = this.save.currentMap = 'downtown_calgary';
+    }
     this.clearMissions();
     this.clearProjectilesAndSkids();
     this.clearTrafficAndPolice();

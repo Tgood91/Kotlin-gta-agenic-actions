@@ -268,6 +268,25 @@ export const CALGARY_MAPS: CalgaryMapInfo[] = [
     garagePos: [-165, 189],
   },
   {
+    id: 'frayser_memphis',
+    name: 'Frayser, Memphis',
+    region: '901 / TN · Real Streets',
+    elevation: '90 m',
+    description:
+      'North Memphis at true size: Frayser Boulevard, Ridgecrest Street and 109 km of real roads past 5,100 homes and shops, with barbecue wagons, cab stands, a hardwood mill and night racers. Businesses that hire you are made up. Map data © OpenStreetMap contributors.',
+    highlights: ['Frayser Boulevard strip', 'Ridgecrest Street', 'Bluff Lantern Court', 'Frayser Park'],
+    worldRadius: 2456,
+    skyColor: 0xd5dccf,
+    fogColor: 0xcfd6c6,
+    fogDensity: 0.0003,
+    sunColor: 0xffd194,
+    hemiSky: 0x9fc0d8,
+    hemiGround: 0x55603f,
+    // The builder puts both at the garage's kerb
+    spawnPos: [1973, 362],
+    garagePos: [1973, 362],
+  },
+  {
     id: 'kananaskis_pass',
     name: 'Kananaskis & Nose Hill Ridge',
     region: 'Calgary NW · High Alpine Pass',
@@ -287,7 +306,7 @@ export const CALGARY_MAPS: CalgaryMapInfo[] = [
   },
   {
     id: 'chicago_312',
-    name: 'Chicago 312',
+    name: '312',
     region: '312 Sector · Lakefront & The Loop',
     elevation: '182 m',
     description:
@@ -305,7 +324,7 @@ export const CALGARY_MAPS: CalgaryMapInfo[] = [
   },
   {
     id: 'atlanta_1017',
-    name: 'Atlanta 1017 / 404',
+    name: '1017',
     region: '1017 Sector · Perimeter & Peachtree',
     elevation: '320 m',
     description:
@@ -323,7 +342,7 @@ export const CALGARY_MAPS: CalgaryMapInfo[] = [
   },
   {
     id: 'island_312_1017',
-    name: '312 ↔ 1017 Island Corridor',
+    name: 'Island Corridor 312 ↔ 1017',
     region: 'Coastal Mega-Island · Port & Runways',
     elevation: '410 m',
     description:
@@ -373,6 +392,17 @@ export const JOBS: JobSpec[] = [
     rewardCash: 980,
     rewardRep: 75,
     timeLimit: 70,
+    targetCount: 5,
+  },
+  {
+    id: 'job_frayser_express',
+    title: 'Frayser Boulevard Express',
+    mapId: 'frayser_memphis',
+    kind: 'courier',
+    description: 'Run dispatch satchels through 5 checkpoints between Range Line Road and Watkins Street.',
+    rewardCash: 1050,
+    rewardRep: 80,
+    timeLimit: 75,
     targetCount: 5,
   },
   {
@@ -460,12 +490,24 @@ export const OPS: OpSpec[] = [
     enemyCount: 6,
   },
   {
+    id: 'op_frayser_convoy',
+    title: 'Boulevard Freight Recovery',
+    mapId: 'frayser_memphis',
+    kind: 'convoy',
+    difficulty: 'Elevated',
+    description: 'Stop 4 armored rigs hauling stolen freight around the Frayser loop.',
+    rewardCash: 1900,
+    rewardRep: 165,
+    repRequired: 80,
+    enemyCount: 4,
+  },
+  {
     id: 'op_chicago_loop_lockdown',
     title: '312 Loop Syndicate Raid',
     mapId: 'chicago_312',
     kind: 'convoy',
     difficulty: 'High Risk',
-    description: 'Ambush 5 heavily armed syndicate rigs patrolling The Loop and Chicago River bridges.',
+    description: 'Ambush 5 heavily armed syndicate rigs patrolling The Loop and the 312 river bridges.',
     rewardCash: 2650,
     rewardRep: 225,
     repRequired: 120,

@@ -1,6 +1,7 @@
 import React from 'react';
 import { JOBS, OPS } from '../game/catalog';
-import { CityJobId, CityVendor, FoodItem, JOB_OFFERS, menuFor, STREET_CARRY_LIMIT, STREET_GOODS, StreetGood, streetPrice } from '../game/cityJobs';
+import { CityJobId, CityVendor, FoodItem, jobOffers, menuFor, STREET_CARRY_LIMIT, STREET_GOODS, StreetGood, streetPrice } from '../game/cityJobs';
+import { getCity } from '../game/downtown';
 import { SaveData } from '../game/types';
 
 interface VendorModalProps {
@@ -30,6 +31,7 @@ const Row: React.FC<{ title: string; note: string; children: React.ReactNode }> 
 
 export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxHp, onBuyFood, onTrade, onStartCityJob, onStartJob, onStartOp, onClose }) => {
   const color = `#${vendor.color.toString(16).padStart(6, '0')}`;
+  const city = getCity(save.currentMap);
   const begin = (start: () => void) => {
     start();
     onClose();
@@ -63,7 +65,7 @@ export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxH
         </div>
 
         <ul>
-          {(JOB_OFFERS[vendor.kind] ?? []).map((job) => (
+          {jobOffers(city, vendor.kind).map((job) => (
             <Row key={job.id} title={job.title} note={job.about}>
               <button type="button" className={`${action} bg-[#f5b041] text-[#11171c]`} onClick={() => begin(() => onStartCityJob(job.id, vendor.id))}>
                 Start
@@ -72,7 +74,7 @@ export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxH
           ))}
 
           {vendor.kind === 'food' &&
-            menuFor(vendor.id).map((item) => (
+            menuFor(vendor.id, city).map((item) => (
               <Row key={item.id} title={item.name} note={`+${item.heal} health${item.nitro ? `, +${item.nitro}% nitro` : ''}`}>
                 <button type="button" className={`${action} bg-white/12 text-white`} disabled={save.cash < item.price} onClick={() => onBuyFood(item)}>
                   {item.price} Silver
@@ -98,14 +100,14 @@ export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxH
 
           {vendor.kind === 'ops' && (
             <>
-              {OPS.filter((o) => o.mapId === 'downtown_calgary').map((op) => (
+              {OPS.filter((o) => o.mapId === save.currentMap).map((op) => (
                 <Row key={op.id} title={op.title} note={`${op.description} Pays ${op.rewardCash.toLocaleString()} Silver.`}>
                   <button type="button" className={`${action} bg-[#f5b041] text-[#11171c]`} disabled={save.rep < op.repRequired} onClick={() => begin(() => onStartOp(op.id))}>
                     {save.rep < op.repRequired ? `${op.repRequired} Rep` : 'Start'}
                   </button>
                 </Row>
               ))}
-              {JOBS.filter((j) => j.mapId === 'downtown_calgary').map((job) => (
+              {JOBS.filter((j) => j.mapId === save.currentMap).map((job) => (
                 <Row key={job.id} title={job.title} note={`${job.targetCount} checkpoints. Pays ${job.rewardCash.toLocaleString()} Silver.`}>
                   <button type="button" className={`${action} bg-white/12 text-white`} onClick={() => begin(() => onStartJob(job.id))}>
                     Start
