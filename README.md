@@ -26,12 +26,13 @@ In-game screenshots. Map data © OpenStreetMap contributors.
 7. [Vehicles, Jobs, Tactical Ops & Garage](#vehicles-jobs-tactical-ops--garage)
 8. [Economy, Lua Core v4.1 & Golden Parity](#economy-lua-core-v41--golden-parity)
 9. [Flagged Cross-Spec Drifts (Unresolved)](#flagged-cross-spec-drifts-unresolved)
-10. [Marketplace Verification & Base Sepolia Contracts](#marketplace-verification--base-sepolia-contracts)
-11. [Photo Mode & Visual Pipeline](#photo-mode--visual-pipeline)
-12. [Layered Terrain & Procedural PBR Assets](#layered-terrain--procedural-pbr-assets)
-13. [Phone-First HUD & Standalone Persistence](#phone-first-hud--standalone-persistence)
-14. [Repository Structure](#repository-structure)
-15. [Security, Boundaries & Release Status](#security-boundaries--release-status)
+10. [Your Marketplace Items](#your-marketplace-items)
+11. [Marketplace Verification & Base Sepolia Contracts](#marketplace-verification--base-sepolia-contracts)
+12. [Photo Mode & Visual Pipeline](#photo-mode--visual-pipeline)
+13. [Layered Terrain & Procedural PBR Assets](#layered-terrain--procedural-pbr-assets)
+14. [Phone-First HUD & Standalone Persistence](#phone-first-hud--standalone-persistence)
+15. [Repository Structure](#repository-structure)
+16. [Security, Boundaries & Release Status](#security-boundaries--release-status)
 
 ---
 
@@ -152,6 +153,8 @@ npm run clean
 
 ### Environment Variables
 
+`VITE_MARKET_URL` (optional, build time) points the game at another marketplace server. It is a public address, not a secret.
+
 See `.env.example`. **No API keys are required** to play the game, run the map/atlas, trade in the Lua marketplace, verify invariants, use Photo Mode, or test on Android touchscreens. Never commit private keys, API keys, or `.env` secrets.
 
 ---
@@ -254,6 +257,7 @@ Both cards below are priced at **`0 Silver`** and automatically merged into `own
 - **Upgrades**: Engine (`Turbocharger Tune`), Tires (`Studded Drift Compound`), Nitro (`Chinook Nitro Core`), Armor (`Reinforced Rollcage`), and Weapon (`Cryo Barrel Cooling`) — each up to Level 5.
 - **Jobs**: Timber firewood runs, drift showcases, Calgary Tower courier express, Kananaskis avalanche barricade clears, 312 Navy Pier express, 1017 Perimeter drift kings, and 312↔1017 port-to-runway hauls.
 - **Tactical Ops**: Rogue convoys, signal jammer sweeps, downtown interceptor sieges, and Apex dreadnought bosses across all sectors.
+- **Marketplace cars and rifles**: see [Your Marketplace Items](#your-marketplace-items).
 - **Paint Swatches**: Alpine Pine, Chinook Crimson, Foothills Ochre, Bow Glacier, Obsidian Slate, and Kananaskis Snow.
 
 ---
@@ -294,6 +298,20 @@ Per project rules, neither side was silently edited to hide spec differences. Bo
 2. **Silver Micro-USDC Peg**:
    - `lua/calgary_core.lua` v4.1: `5000` micro-USDC (`$0.005` per Silver)
    - `parity/golden_cases.lua` v1.0.0: `1000` `usdcUnits` (`$0.001` per Silver)
+
+---
+
+## Your Marketplace Items
+
+Open the Garage, then **Lua Marketplace → Your marketplace items → Connect wallet**. You sign one free message, and whatever that wallet bought on the [testnet marketplace](https://calgary-gta-marketplace.onrender.com/testnet) becomes usable: 30 cars to drive and nine firearms to equip, including two rifles sold nowhere else.
+
+- The game asks for a signature only. It never sends a transaction or asks for a key.
+- Bought items sit apart from things earned in the game. They cannot be sold or traded for in-game Silver, and resetting progress keeps them.
+- The game remembers what it saw at the last check. **Check for new items** asks again; **Disconnect** removes them from the game, not from the wallet.
+- This is a single-player game that saves in the browser, so the list is a convenience, not proof of ownership. The contract on Base Sepolia is the record.
+- The marketplace server must name the game's address in its `GAME_ORIGIN` setting. Free hosting sleeps, so the first check can take a minute.
+
+Code: `src/game/marketLink.ts` (sign-in), `src/game/marketItems.ts` (what each item does), `src/components/MarketItemsPanel.tsx`.
 
 ---
 

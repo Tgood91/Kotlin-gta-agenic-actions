@@ -20,6 +20,7 @@ import {
   VEHICLES,
   WEAPONS,
 } from './catalog';
+import { marketCarSpec, ownsFootWeapon, ownsVehicle, settleEquipped } from './marketItems';
 import {
   CityJobId,
   CityJobPlan,
@@ -171,6 +172,8 @@ const VIEW: Record<OnFootWeaponId, [number, number, number, number, number, numb
   stampede_3030: [0.12, -0.15, -0.34, -0.092, -0.3, 45],
   winchesstar300: [0.12, -0.17, -0.34, -0.19, -0.3, 20],
   rpeeg: [0.15, -0.2, -0.3, -0.17, -0.3, 45],
+  carbine223: [0.12, -0.17, -0.36, -0.1065, -0.28, 45],
+  mini14_wood: [0.12, -0.17, -0.36, -0.086, -0.28, 45],
 };
 /** Height above which a shot passes over. */
 const ENEMY_TOP = { convoy: 3.4, interceptor: 2.6, drone: 4.2, jammer: 9, boss: 6 };
@@ -211,6 +214,8 @@ export class ChinookGameEngine {
     stampede_3030: 6,
     winchesstar300: 5,
     rpeeg: 1,
+    carbine223: 21,
+    mini14_wood: 18,
   };
   private onFootFireCooldown = 0;
   private reloadTimer = 0;
@@ -796,8 +801,9 @@ export class ChinookGameEngine {
 
   public selectOrBuyVehicle(vehicleId: VehicleId): boolean {
     const spec = getVehicleSpec(vehicleId);
-    const owned = this.save.ownedVehicles.includes(vehicleId);
+    const owned = ownsVehicle(this.save, vehicleId);
     if (!owned) {
+      if (spec.id !== vehicleId || marketCarSpec(vehicleId)) return false; // marketplace cars are bought there
       if (this.save.cash < spec.price || this.save.rep < spec.repRequired) return false;
       this.save.cash -= spec.price;
       this.save.ownedVehicles.push(vehicleId);
@@ -972,7 +978,7 @@ export class ChinookGameEngine {
       this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
       this.vehicleRig.root.rotation.y = this.physics.heading;
       this.vehicleRig.setPaintColor(stolen.colorHex);
-      this.save.vehiclePaint[this.save.equippedVehicle] = stolen.colorHex;
+      if (!marketCarSpec(this.save.equippedVehicle)) this.save.vehiclePaint[this.save.equippedVehicle] = stolen.colorHex;
 
       this.isOnFoot = false;
       this.onFootRig.root.visible = false;
@@ -988,9 +994,9 @@ export class ChinookGameEngine {
 
   public selectOrBuyOnFootWeapon(weaponId: OnFootWeaponId): boolean {
     const spec = getOnFootWeaponSpec(weaponId);
-    const owned = this.save.ownedOnFootWeapons.includes(weaponId);
+    const owned = ownsFootWeapon(this.save, weaponId);
     if (!owned) {
-      if (this.save.cash < spec.price) return false;
+      if (spec.marketOnly || this.save.cash < spec.price) return false;
       this.save.cash -= spec.price;
       this.save.ownedOnFootWeapons.push(weaponId);
       this.onFootAmmoMap[weaponId] = spec.magSize;
@@ -1013,7 +1019,7 @@ export class ChinookGameEngine {
   }
 
   public cycleOnFootWeapon(): void {
-    const owned = ON_FOOT_WEAPONS.filter((w) => this.save.ownedOnFootWeapons.includes(w.id));
+    const owned = ON_FOOT_WEAPONS.filter((w) => ownsFootWeapon(this.save, w.id));
     if (owned.length <= 1) return;
     const idx = owned.findIndex((w) => w.id === this.save.equippedOnFootWeapon);
     const next = owned[(idx + 1) % owned.length];
@@ -1352,9 +1358,24 @@ export class ChinookGameEngine {
     car.heading = rider.heading;
   }
 
+  /** Takes over what the marketplace says this wallet owns. No wallet means disconnect. */
+  public linkMarket(wallet: string | null, items: Record<string, number>): void {
+    const [car, weapon] = [this.save.equippedVehicle, this.save.equippedOnFootWeapon];
+    this.save.marketWallet = wallet;
+    this.save.marketItems = items;
+    settleEquipped(this.save);
+    if (this.save.equippedVehicle !== car) {
+      this.rebuildPlayerVehicle();
+      this.recomputePlayerStats(false);
+    }
+    if (this.save.equippedOnFootWeapon !== weapon) this.selectOrBuyOnFootWeapon(this.save.equippedOnFootWeapon);
+    this.commitSave();
+  }
+
   public resetProgress(): void {
     this.clearMissions();
-    this.save = clearSaveData();
+    const { marketWallet, marketItems } = this.save; // paid for, so a reset keeps them
+    this.save = { ...clearSaveData(), marketWallet, marketItems };
     this.loadMap(this.save.currentMap, true);
     this.rebuildPlayerVehicle();
     this.recomputePlayerStats(true);
@@ -1396,7 +1417,11 @@ export class ChinookGameEngine {
             ...BETA_FREE_ON_FOOT_WEAPONS,
           ]),
         ),
+        // A backup file cannot say what a wallet owns.
+        marketWallet: this.save.marketWallet,
+        marketItems: this.save.marketItems,
       };
+      settleEquipped(this.save);
       this.loadMap(this.save.currentMap, true);
       this.rebuildPlayerVehicle();
       this.recomputePlayerStats(true);
@@ -3698,7 +3723,7 @@ export class ChinookGameEngine {
           const idx = idxMap[e.code];
           if (this.isOnFoot) {
             const footWep = ON_FOOT_WEAPONS[idx];
-            if (footWep && this.save.ownedOnFootWeapons.includes(footWep.id)) {
+            if (footWep && ownsFootWeapon(this.save, footWep.id)) {
               this.selectOrBuyOnFootWeapon(footWep.id);
             }
           } else {

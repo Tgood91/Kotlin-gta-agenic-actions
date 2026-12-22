@@ -4,6 +4,7 @@ import {
   GAT_RP_IMPORTED_VEHICLES,
   GAT_RP_IMPORTED_WEAPONS,
 } from './gatRpMuseImport';
+import { marketCarSpec, settleEquipped } from './marketItems';
 import { BETA_FREE_ON_FOOT_WEAPONS } from './onFootWeapons';
 import {
   CalgaryMapInfo,
@@ -587,6 +588,8 @@ export const DEFAULT_SAVE: SaveData = {
   },
   currentMap: 'downtown_calgary',
   marketInventory: {},
+  marketWallet: null,
+  marketItems: {},
   luaScriptOverride: null,
   customContentLuaOverride: null,
 };
@@ -602,7 +605,7 @@ export function loadSaveData(): SaveData {
       ? parsed.ownedOnFootWeapons
       : DEFAULT_SAVE.ownedOnFootWeapons;
     const mergedOnFoot = Array.from(new Set([...existingOnFoot, ...BETA_FREE_ON_FOOT_WEAPONS]));
-    return {
+    return settleEquipped({
       ...structuredClone(DEFAULT_SAVE),
       ...parsed,
       ownedOnFootWeapons: mergedOnFoot,
@@ -617,7 +620,7 @@ export function loadSaveData(): SaveData {
       marketInventory: {
         ...(parsed.marketInventory ?? {}),
       },
-    };
+    });
   } catch {
     return structuredClone(DEFAULT_SAVE);
   }
@@ -641,7 +644,7 @@ export function clearSaveData(): SaveData {
 }
 
 export function getVehicleSpec(id: VehicleId): VehicleSpec {
-  return VEHICLES.find((v) => v.id === id) ?? VEHICLES[0];
+  return VEHICLES.find((v) => v.id === id) ?? marketCarSpec(id) ?? VEHICLES[0];
 }
 
 export function getWeaponSpec(id: WeaponId): WeaponSpec {

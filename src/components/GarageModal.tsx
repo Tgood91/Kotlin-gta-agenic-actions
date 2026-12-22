@@ -51,6 +51,8 @@ import {
   WeaponId,
 } from '../game/types';
 
+import { boughtWeapon, ownsFootWeapon } from '../game/marketItems';
+import { MarketItemsPanel } from './MarketItemsPanel';
 import { Showroom } from './Showroom';
 
 interface GarageModalProps {
@@ -65,6 +67,7 @@ interface GarageModalProps {
   onSelectOrBuyOnFootWeapon: (id: OnFootWeaponId) => void;
   onBuyTeflonArmour: () => void;
   onRepairVehicle: () => void;
+  onLinkMarket: (wallet: string | null, items: Record<string, number>) => void;
   onStartJob: (jobId: string) => void;
   onStartOp: (opId: string) => void;
   onBuyLuaItem: (item: LuaMarketItem, buyPrice: number) => void;
@@ -96,6 +99,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
   onSelectOrBuyOnFootWeapon,
   onBuyTeflonArmour,
   onRepairVehicle,
+  onLinkMarket,
   onStartJob,
   onStartOp,
   onBuyLuaItem,
@@ -272,6 +276,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto alpine-scroll p-6">
+          {activeTab === 'marketplace' && <MarketItemsPanel save={save} onLink={onLinkMarket} onDrive={onSelectOrBuyVehicle} onEquip={onSelectOrBuyOnFootWeapon} />}
           {(activeTab === 'vehicles' || activeTab === 'weapons' || activeTab === 'marketplace') && (
             <Showroom set={activeTab === 'vehicles' ? 'garage' : activeTab === 'weapons' ? 'weapons' : 'market'} save={save} />
           )}
@@ -526,7 +531,8 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   {/* All On-Foot Firearms */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {ON_FOOT_WEAPONS.map((fw, idx) => {
-                      const owned = save.ownedOnFootWeapons.includes(fw.id);
+                      const owned = ownsFootWeapon(save, fw.id);
+                      if (fw.marketOnly && !owned) return null;
                       const equipped = save.equippedOnFootWeapon === fw.id;
                       const canAfford = save.cash >= fw.price;
                       return (
@@ -543,7 +549,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           <div>
                             <div className="flex items-start justify-between gap-2">
                               <h4 className="font-display text-base font-bold text-[#f6f3ed]">
-                                <span className="text-[#9cb0be] font-mono-num mr-1.5">[{idx + 1}]</span>
+                                {idx < 8 && <span className="text-[#9cb0be] font-mono-num mr-1.5">[{idx + 1}]</span>}
                                 {fw.name}
                               </h4>
                               <div className="flex flex-col items-end gap-1 shrink-0">
@@ -588,6 +594,8 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                               {owned
                                 ? equipped
                                   ? 'Equipped On-Foot'
+                                  : boughtWeapon(save, fw.id)
+                                    ? 'Yours from the marketplace'
                                   : fw.betaFree
                                     ? 'Unlocked · Beta Free'
                                     : 'Owned in Holster'

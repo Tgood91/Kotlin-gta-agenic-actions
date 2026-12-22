@@ -7,7 +7,11 @@ export type MapId =
   | 'atlanta_1017'
   | 'island_312_1017';
 
+/** A car bought on the marketplace: "market:" and its marketplace id. */
+export type MarketCarId = `market:${string}`;
+
 export type VehicleId =
+  | MarketCarId
   | 'chinook_pickup'
   | 'banff_rally'
   | 'bow_interceptor'
@@ -36,7 +40,9 @@ export type OnFootWeaponId =
   | 'black_draco_762'
   | 'stampede_3030'
   | 'winchesstar300'
-  | 'rpeeg';
+  | 'rpeeg'
+  | 'carbine223'
+  | 'mini14_wood';
 
 export interface OnFootWeaponSpec {
   id: OnFootWeaponId;
@@ -58,6 +64,8 @@ export interface OnFootWeaponSpec {
   notes: string;
   stars?: number;
   betaFree?: boolean;
+  /** Only from the marketplace, never for in-game Silver. */
+  marketOnly?: boolean;
 }
 
 export type UpgradeKey = 'engine' | 'tires' | 'nitro' | 'armor' | 'weapon';
@@ -222,6 +230,9 @@ export interface SaveData {
   upgrades: Record<UpgradeKey, number>;
   currentMap: MapId;
   marketInventory: Record<string, number>;
+  /** The wallet signed in to the marketplace, and what it owned at the last check. */
+  marketWallet: string | null;
+  marketItems: Record<string, number>;
   luaScriptOverride: string | null;
   customContentLuaOverride: string | null;
 }

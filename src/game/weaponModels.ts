@@ -315,8 +315,7 @@ function rocketLauncher(): Weapon {
   return { baked: k.bake(), muzzle: [0.79, y], support: [-0.143, 0.0] };
 }
 
-/** The two marketplace rifles that are only shown in the showroom so far. */
-export type WeaponModelId = OnFootWeaponId | 'carbine223' | 'mini14_wood';
+export type WeaponModelId = OnFootWeaponId;
 const BUILD: Record<WeaponModelId, () => Weapon> = {
   baretta9: baretta,
   glizzy19: glizzy,
