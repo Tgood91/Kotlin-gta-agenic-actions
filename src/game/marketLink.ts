@@ -51,6 +51,9 @@ export async function emailLogin(say: Say): Promise<Account> {
   return account;
 }
 
+export const canAddPasskey = async () => hasEmailLogin && (await email()).canAddPasskey();
+export const addPasskey = async () => (await email()).addPasskey();
+
 /** Checks for new items the same way the player logged in. */
 export const refreshItems = (say: Say) => (usesEmail() && hasEmailLogin ? emailLogin(say) : walletLogin(say));
 
