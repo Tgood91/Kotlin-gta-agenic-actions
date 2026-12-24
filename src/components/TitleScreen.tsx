@@ -1,12 +1,18 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { SaveData } from '../game/types';
+import { ControlsGuide } from './ControlsGuide';
+import { LoginModal } from './LoginModal';
 
 interface TitleScreenProps {
   save: SaveData;
+  touch: boolean;
+  onLogin: (wallet: string, items: Record<string, number>) => void;
   onStart: () => void;
 }
 
-export const TitleScreen: React.FC<TitleScreenProps> = ({ save, onStart }) => {
+export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onLogin, onStart }) => {
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const hasProgress = save.jobsCompleted > 0 || save.opsCompleted > 0 || save.bestDriftCombo > 0;
 
   return (
@@ -37,8 +43,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, onStart }) => {
           <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-[#f6f3ed] leading-none mt-1">
             Grand Theft Calgary
           </h1>
-          <p className="text-xs sm:text-sm text-[#c7d0d6] leading-relaxed mt-2.5 hidden sm:block">
-            Beltline to Huntington Hills across all 4 quadrants. Free Beta Draco 7.62mm &amp; Stampede 30-30 unlocked.
+          <p className="font-display text-base sm:text-lg font-bold text-[#f0b254] leading-tight mt-2.5">Welcome to Freedom</p>
+          <p className="text-xs sm:text-sm text-[#e0e7ec] leading-relaxed mt-1">Beta users are given a Mythic Black Draco.</p>
+          <p className="text-xs sm:text-sm text-[#c7d0d6] leading-relaxed mt-1.5 hidden sm:block">
+            Beltline to Huntington Hills across all 4 quadrants. Stampede 30-30 included too.
           </p>
 
           <div className="mt-3.5 sm:mt-4 flex flex-wrap items-center gap-3">
@@ -48,6 +56,22 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, onStart }) => {
               className="px-5 py-2.5 sm:px-6 sm:py-3 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] active:scale-[0.98] text-[#11171c] font-display font-bold text-sm tracking-wide transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {hasProgress ? 'Continue Free-Roam' : 'Tap to Start'}
+            </button>
+            {!save.marketWallet && (
+              <button
+                type="button"
+                onClick={() => setLoginOpen(true)}
+                className="px-4 py-2.5 sm:py-3 rounded-lg bg-white/12 hover:bg-white/20 text-[#f6f3ed] font-semibold text-sm cursor-pointer whitespace-nowrap"
+              >
+                Log in
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="px-4 py-2.5 sm:py-3 rounded-lg bg-white/12 hover:bg-white/20 text-[#f6f3ed] font-semibold text-sm cursor-pointer whitespace-nowrap"
+            >
+              Controls
             </button>
             {hasProgress && (
               <div className="text-[11px] sm:text-xs text-[#d5dee4] font-mono-num">
@@ -66,6 +90,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, onStart }) => {
           <div className="text-[#9eb1be]">NW · NE · SW · SE · 96.0%</div>
         </div>
       </div>
+
+      {loginOpen && <LoginModal onLogin={onLogin} onClose={() => setLoginOpen(false)} />}
+      {guideOpen && <ControlsGuide touch={touch} onClose={() => setGuideOpen(false)} />}
 
       {/* Slim Bottom Control-Hint Strip */}
       <div className="relative z-10 p-3 sm:p-5 flex justify-center">

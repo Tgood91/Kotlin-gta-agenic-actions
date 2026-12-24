@@ -153,7 +153,7 @@ interface SkidMark {
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onSaveUpdate: (save: SaveData) => void;
-  onRequestModal: (modal: 'garage' | 'map' | 'pause' | 'photo' | 'vendor') => void;
+  onRequestModal: (modal: 'garage' | 'map' | 'pause' | 'photo' | 'vendor' | 'controls') => void;
   onModeChange: (mode: GameMode) => void;
 }
 
@@ -600,7 +600,7 @@ export class ChinookGameEngine {
     this.mode = 'playing';
     this.paused = false;
     this.callbacks.onModeChange('playing');
-    this.showToast('Press V to Exit Car · C for GTA Chase Cam · Space to Drift · F to Shoot', 'info');
+    this.showToast('Controls: Phone menu or H', 'info');
     this.emitHud();
   }
 
@@ -3665,7 +3665,8 @@ export class ChinookGameEngine {
     this.keys.add(e.code);
 
     if (this.mode === 'title') {
-      if (e.code === 'Enter' || e.code === 'Space') {
+      // A focused button, or an open box, keeps its own Enter and Space
+      if (activeTag !== 'BUTTON' && !document.querySelector('[role=dialog]') && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
         this.startGame();
       }
@@ -3690,6 +3691,8 @@ export class ChinookGameEngine {
         this.callbacks.onRequestModal('pause');
       } else if (e.code === 'KeyP') {
         this.callbacks.onRequestModal('photo');
+      } else if (e.code === 'KeyH') {
+        this.callbacks.onRequestModal('controls');
       } else if (e.code === 'KeyG') {
         this.callbacks.onRequestModal('garage');
       } else if (e.code === 'KeyE' && !this.paused) {
