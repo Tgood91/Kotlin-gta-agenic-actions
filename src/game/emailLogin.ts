@@ -1,4 +1,4 @@
-import { getCurrentUser, initialize, signEvmMessage, signInWithEmail, signOut, verifyEmailOTP } from '@coinbase/cdp-core';
+import { enrollPasskey, getCurrentUser, initialize, isPasskeySupported, signEvmMessage, signInWithEmail, signOut, verifyEmailOTP } from '@coinbase/cdp-core';
 import type { Signer } from './marketLink';
 
 // Loaded only when a player picks email, so the game itself stays light. Coinbase holds the wallet's key, never the game.
@@ -40,3 +40,17 @@ export const emailSigner = () => friendly(async (): Promise<Signer> => {
 }, 'Your email login has ended. Log out, then log in again.');
 
 export const emailSignOut = () => friendly(signOut, 'Could not log out. Try again.');
+
+/** Passkeys are a second factor in Coinbase's SDK: added after an email login, never a way to log in alone. */
+export const canAddPasskey = async (): Promise<boolean> => {
+  try {
+    await start();
+    return await isPasskeySupported();
+  } catch {
+    return false;
+  }
+};
+
+export const addPasskey = () => friendly(async () => {
+  await enrollPasskey({ name: 'Grand Theft Calgary' });
+}, 'The passkey could not be added. You can still log in with your email code.');

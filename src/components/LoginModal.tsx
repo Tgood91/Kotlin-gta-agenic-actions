@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Mail, Wallet, X } from 'lucide-react';
-import { Account, checkEmailCode, emailLogin, hasEmailLogin, hasWallet, sendEmailCode, walletLogin } from '../game/marketLink';
+import { KeyRound, Mail, Wallet, X } from 'lucide-react';
+import { Account, addPasskey, canAddPasskey, checkEmailCode, emailLogin, hasEmailLogin, hasWallet, sendEmailCode, walletLogin } from '../game/marketLink';
 
 interface Props {
   onLogin: (wallet: string, items: Record<string, number>) => void;
@@ -10,12 +10,13 @@ const field = 'w-full px-3.5 py-3 rounded-lg bg-[#0d1217] border border-white/18
 const primary = 'w-full min-h-11 px-4 py-2.5 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] disabled:opacity-50 text-sm font-semibold text-[#11171c] flex items-center justify-center gap-2 cursor-pointer disabled:cursor-default';
 const quiet = 'w-full min-h-11 px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/16 disabled:opacity-50 text-sm font-semibold text-[#f6f3ed] flex items-center justify-center gap-2 cursor-pointer disabled:cursor-default';
 
-/** Log in with an emailed code or with a wallet. */
+/** Log in with an emailed code or with a wallet. An email login can then add an optional passkey. */
 export function LoginModal({ onLogin, onClose }: Props) {
-  const [step, setStep] = useState<'start' | 'code' | 'collect'>('start');
+  const [step, setStep] = useState<'start' | 'code' | 'collect' | 'passkey'>('start');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [flowId, setFlowId] = useState('');
+  const [pending, setPending] = useState<Account | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const say = (text: string) => setNote({ text });
@@ -33,6 +34,8 @@ export function LoginModal({ onLogin, onClose }: Props) {
     onLogin(wallet, items);
     onClose();
   };
+  // Closing after an email login still links the account, so the game never shows a logged-in account it ignored.
+  const dismiss = () => (pending ? finish(pending) : onClose());
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     run(async () => {
@@ -49,7 +52,14 @@ export function LoginModal({ onLogin, onClose }: Props) {
         await checkEmailCode(flowId, code);
         setStep('collect');
       }
-      finish(await emailLogin(say));
+      const account = await emailLogin(say);
+      if (await canAddPasskey()) {
+        setPending(account);
+        setNote(null);
+        setStep('passkey');
+        return;
+      }
+      finish(account);
     });
   };
 
@@ -59,18 +69,18 @@ export function LoginModal({ onLogin, onClose }: Props) {
       style={{ backgroundColor: 'rgba(8, 12, 16, 0.82)' }}
       onKeyDown={(e) => {
         e.stopPropagation(); // keep the game's shortcuts out of the form
-        if (e.key === 'Escape' && !busy) onClose();
+        if (e.key === 'Escape' && !busy) dismiss();
       }}
     >
       <div role="dialog" aria-modal="true" aria-label="Log in" className="w-full max-w-sm max-h-[94dvh] overflow-y-auto alpine-scroll rounded-xl border border-white/14 bg-[#131a20] p-5">
         <div className="flex items-center justify-between gap-3 mb-3">
-          <h2 className="font-display text-lg font-bold text-[#f6f3ed]">{step === 'code' ? 'Check your email' : 'Log in'}</h2>
-          <button type="button" autoFocus={!hasEmailLogin} disabled={busy} onClick={onClose} aria-label="Close log in" className="min-w-10 min-h-10 rounded-lg bg-white/8 hover:bg-white/14 disabled:opacity-50 text-[#c7d3dc] flex items-center justify-center cursor-pointer">
+          <h2 className="font-display text-lg font-bold text-[#f6f3ed]">{step === 'code' ? 'Check your email' : step === 'passkey' ? 'Add a passkey' : 'Log in'}</h2>
+          <button type="button" autoFocus={!hasEmailLogin} disabled={busy} onClick={dismiss} aria-label="Close log in" className="min-w-10 min-h-10 rounded-lg bg-white/8 hover:bg-white/14 disabled:opacity-50 text-[#c7d3dc] flex items-center justify-center cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {hasEmailLogin && (
+        {hasEmailLogin && step !== 'passkey' && (
           <form onSubmit={submit} className="space-y-3">
             {step === 'start' && (
               <label className="block text-xs font-semibold text-[#c7d3dc]">
@@ -90,7 +100,15 @@ export function LoginModal({ onLogin, onClose }: Props) {
           </form>
         )}
 
-        {step === 'start' ? (
+        {step === 'passkey' && pending ? (
+          <>
+            <p className="mb-3 text-sm text-[#c7d3dc]">Add a passkey to this device to confirm it is you later. It is optional, and your email code still works.</p>
+            <button type="button" disabled={busy} onClick={() => run(async () => { say('Waiting for your device…'); await addPasskey(); finish(pending); })} className={primary}>
+              <KeyRound className="w-4 h-4" /> Add a passkey
+            </button>
+            <button type="button" disabled={busy} onClick={() => finish(pending)} className={`${quiet} mt-2`}>Skip for now</button>
+          </>
+        ) : step === 'start' ? (
           <>
             {hasEmailLogin && <p className="my-3 text-center text-xs text-[#9cb0be]">or</p>}
             <button type="button" disabled={busy || !hasWallet()} onClick={() => run(async () => finish(await walletLogin(say)))} className={hasEmailLogin ? quiet : primary}>
