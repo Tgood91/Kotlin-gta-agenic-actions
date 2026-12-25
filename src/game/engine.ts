@@ -1422,6 +1422,7 @@ export class ChinookGameEngine {
           ...DEFAULT_SAVE.vehiclePaint,
           ...(parsed.vehiclePaint ?? {}),
         },
+        aftermarketParts: { ...(parsed.aftermarketParts ?? {}) },
         marketInventory: {
           ...DEFAULT_SAVE.marketInventory,
           ...(parsed.marketInventory ?? {}),

@@ -1,22 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import skyUrl from '../assets/downtown/sky-evening.webp';
-import { createGarageCar, createMarketCar, MARKET_CARS } from '../game/carModels';
+import { AFTERMARKET_CARS } from '../game/aftermarketCatalog';
+import { createAftermarketCar, createGarageCar, createMarketCar, MARKET_CARS } from '../game/carModels';
 import { getVehicleSpec, VEHICLES } from '../game/catalog';
 import { ON_FOOT_WEAPONS } from '../game/onFootWeapons';
 import { SaveData, VehicleId } from '../game/types';
 import { createWeapon, WEAPON_IDS, WeaponModelId } from '../game/weaponModels';
 
-export type ShowroomSet = 'garage' | 'weapons' | 'market';
+export type ShowroomSet = 'garage' | 'weapons' | 'market' | 'aftermarket';
 const UPPER = new Set(['sti', 'crx', 'gtr', 'wrx', 'rs', 'ra', 'gsx', 'se']);
 const words = (id: string) => id.split('-').map((w) => (/\d/.test(w) || UPPER.has(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(' ');
 const LISTS: Record<ShowroomSet, { id: string; name: string }[]> = {
   garage: VEHICLES.map((v) => ({ id: v.id, name: v.name })),
   weapons: WEAPON_IDS.map((id) => ({ id, name: ON_FOOT_WEAPONS.find((w) => w.id === id)?.name ?? id })),
   market: Object.keys(MARKET_CARS).map((id) => ({ id, name: words(id) })),
+  aftermarket: AFTERMARKET_CARS.map((c) => ({ id: c.id, name: c.name })),
 };
 const build = (set: ShowroomSet, id: string, save: SaveData): THREE.Object3D =>
-  (set === 'weapons' ? createWeapon(id as WeaponModelId).group : set === 'market' ? createMarketCar(id) : createGarageCar(id as VehicleId, save.vehiclePaint[id as VehicleId] ?? getVehicleSpec(id as VehicleId).defaultColor)) ?? new THREE.Group();
+  (set === 'weapons' ? createWeapon(id as WeaponModelId).group : set === 'market' ? createMarketCar(id) : set === 'aftermarket' ? createAftermarketCar(id) : createGarageCar(id as VehicleId, save.vehiclePaint[id as VehicleId] ?? getVehicleSpec(id as VehicleId).defaultColor)) ?? new THREE.Group();
 
 /** One turntable for everything on sale. It draws only while it is on screen and something is moving. */
 export function Showroom({ set, save }: { set: ShowroomSet; save: SaveData }) {

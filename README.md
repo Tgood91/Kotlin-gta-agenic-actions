@@ -259,6 +259,7 @@ Both cards below are priced at **`0 Silver`** and automatically merged into `own
 ## Vehicles, Jobs, Tactical Ops & Garage
 
 - **Drivable 3D Vehicles** (`src/game/catalog.ts`): `Chinook 4x4 Timber`, `Banff GT Rally`, `Bow River Interceptor`, `Stampede 6x6 Rig`, `Kananaskis Apex Rover`, plus Gatekeeper imports (`ZipZap GT`, `Tanaz Tummy Truck`, `Night Runner`, `GRT-777`).
+- **Aftermarket**: a marketplace of six bolt-on parts (bought with Silver, fitted to one vehicle), nine Nissan RB engines and nine cars with real specs, read from `data/*.lua`.
 - **Upgrades**: Engine (`Turbocharger Tune`), Tires (`Studded Drift Compound`), Nitro (`Chinook Nitro Core`), Armor (`Reinforced Rollcage`), and Weapon (`Cryo Barrel Cooling`) — each up to Level 5.
 - **Jobs**: Timber firewood runs, drift showcases, Calgary Tower courier express, Kananaskis avalanche barricade clears, 312 Navy Pier express, 1017 Perimeter drift kings, and 312↔1017 port-to-runway hauls.
 - **Tactical Ops**: Rogue convoys, signal jammer sweeps, downtown interceptor sieges, and Apex dreadnought bosses across all sectors.

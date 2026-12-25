@@ -274,11 +274,11 @@ export const AFTERMARKET_PARTS: AftermarketPartSpec[] = [
   {
     id: 'turret_brace',
     name: 'Turret Recoil Brace',
-    description: 'Reinforced mount that steadies the roof turret, adding damage per shot.',
+    description: 'Reinforced mount that steadies the roof turret, so every shot counts for more.',
     category: 'weapon',
     stat: 'weapon',
     price: 800,
-    bonusLabel: '+1 Weapon tier (damage)',
+    bonusLabel: '+1 Weapon tier (damage and fire rate)',
   },
   {
     id: 'turret_coolant',
@@ -287,7 +287,7 @@ export const AFTERMARKET_PARTS: AftermarketPartSpec[] = [
     category: 'weapon',
     stat: 'weapon',
     price: 650,
-    bonusLabel: '+1 Weapon tier (rate)',
+    bonusLabel: '+1 Weapon tier (damage and fire rate)',
   },
 ];
 

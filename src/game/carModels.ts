@@ -177,6 +177,22 @@ export function createMarketCar(id: string): THREE.Group | null {
   const entry = MARKET_CARS[id];
   return entry ? meshes(stillCar(`market-${id}`, entry.shape, 'near'), paint(entry.paint, true)) : null;
 }
+// ---- Aftermarket catalogue: the cars in data/vehicles.lua, by id ----
+const AFTERMARKET_SHAPES: Record<string, Listed> = {
+  rx7_fd3s: list(car(4.285, 1.76, 1.23, 2.425, 0.91, 0.58, [1.42, 0.84], [2.08, 2.62], [3.62, 0.94], 2, 'slim', 'round'), RED, 'alloy', 5, 'low'),
+  bmw_e30_m50: list(car(4.325, 1.645, 1.38, 2.57, 0.75, 0.74, [1.42, 0.93], [1.95, 2.95], [3.55, 0.96], 2, 'tall', 'block', { sport: false }), 0x2b3f73, 'alloy', 10, 'lip'),
+  mercedes_r170: list(car(4.01, 1.715, 1.28, 2.4, 0.79, 0.72, [1.5, 0.93], [2.02, 2.55], [3.1, 0.98], 2, 'swept', 'block'), SILVER, 'alloy', 5, 'lip'),
+  toyota_hilux: list(car(4.7, 1.69, 1.79, 2.84, 0.74, 1.02, [1.28, 1.14], [1.72, 2.5], [2.68, 1.14], 2, 'tall', 'block', { bed: true, clearance: 0.36, wheel: 0.38, sport: false }), WHITE, 'white', 8, undefined, wide),
+  nissan_280sx: list(car(4.42, 1.69, 1.295, 2.32, 0.95, 0.66, [1.62, 0.9], [2.28, 2.9], [3.95, 0.95], 2, 'tall', 'block', { sport: false }), 0x8a5a2b, 'alloy', 5, 'lip'),
+  lancer_evo_x_ralliart: MARKET_CARS['lancer-evo-x-ralliart'],
+  nissan_skyline_r32_gtr: MARKET_CARS['skyline-bnr32'],
+  mazda_rx8_13b_msp: list(car(4.435, 1.77, 1.34, 2.7, 0.83, 0.68, [1.38, 0.92], [2.08, 2.85], [3.78, 1.0], 4, 'swept', 'round', { wheel: 0.33 }), 0xc4262e, 'darkAlloy', 5, 'low'),
+  subaru_impreza_wrx_sti_gc8: list({ ...gc8, doors: 2 }, BLUE, 'gold', 6, 'tall', { scoop: true }),
+};
+export function createAftermarketCar(id: string): THREE.Group | null {
+  const entry = AFTERMARKET_SHAPES[id];
+  return entry ? meshes(stillCar(`aftermarket-${id}`, entry.shape, 'near'), paint(entry.paint, true)) : null;
+}
 export function createGarageCar(id: VehicleId, color: THREE.ColorRepresentation): THREE.Group {
   const { shape, body, wheels } = garageCar(id);
   const group = meshes(body, paint(color, true));
