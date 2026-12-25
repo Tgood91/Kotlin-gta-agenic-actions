@@ -74,6 +74,59 @@ local vehicles = {
       "TC-SST needs upgraded clutches + fluid cooler before torque goes up",
     },
   },
+  {
+    id = "nissan_skyline_r32_gtr",
+    name = "Nissan Skyline GT-R R32",
+    engine = "RB26DETT",
+    layout = "inline_6",
+    displacementL = 2.6,
+    aspiration = "twin_turbo",
+    compressionRatio = 8.5,
+    drivetrain = "AWD", -- ATTESA
+    gearbox = "5MT",
+    redlineRpm = 8000,
+    topSpeedKmh = 280,
+    customBuild = true,
+    build = { -- proposed, ungraded, no part numbers yet
+      "HKS GT2530 twin turbos", "Nismo plenum", "OS Giken triple-plate clutch",
+    },
+  },
+  {
+    id = "mazda_rx8_13b_msp",
+    name = "Mazda RX-8",
+    engine = "13B-MSP Renesis",
+    layout = "rotary_2_rotor",
+    displacementL = 1.3,
+    aspiration = "naturally_aspirated",
+    compressionRatio = 10.0,
+    drivetrain = "RWD",
+    gearbox = "6MT",
+    redlineRpm = 9000,
+    topSpeedKmh = 235,
+    finalDriveRatio = 4.777, -- unverified, check against the 6MT spec sheet
+    customBuild = true,
+    build = { -- proposed, ungraded, no part numbers yet
+      "Pettit supercharger kit", "Racing Beat exhaust",
+    },
+  },
+  {
+    id = "subaru_impreza_wrx_sti_gc8",
+    name = "Subaru Impreza WRX STI GC8",
+    engine = "EJ207",
+    layout = "flat_4",
+    displacementL = 2.0,
+    aspiration = "single_turbo",
+    compressionRatio = 8.0,
+    drivetrain = "AWD", -- DCCD
+    gearbox = "5MT",
+    gearboxSwap = "6MT", -- build swap, not factory
+    redlineRpm = 8000, -- as supplied, unverified against the EJ207 spec
+    topSpeedKmh = 255,
+    customBuild = true,
+    build = { -- proposed, ungraded, no part numbers yet
+      "VF34 turbo", "front-mount intercooler", "Cusco LSDs", "6MT swap",
+    },
+  },
 }
 
 return vehicles
