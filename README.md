@@ -309,7 +309,7 @@ Per project rules, neither side was silently edited to hide spec differences. Bo
 
 ## Your Marketplace Items
 
-Choose **Log in** on the title screen, or in the Garage under **Lua Marketplace → Your marketplace items**. Use your own wallet and sign one free message, or enter your email and the six-digit code it receives; Coinbase then makes a wallet for that email. Whatever the wallet bought on the [testnet marketplace](https://calgary-gta-marketplace.onrender.com/testnet) becomes usable: 30 cars to drive and nine firearms to equip, including two rifles sold nowhere else.
+Choose **Log in** on the title screen, or in the Garage under **Lua Marketplace → Your marketplace items**. Use your own wallet and sign one free message, or enter your email and the six-digit code it receives; Coinbase then makes a wallet for that email. Whatever the wallet bought on the [testnet marketplace](https://calgary-gta-marketplace.onrender.com/testnet) becomes usable: 36 cars to drive and nine firearms to equip, including two rifles sold nowhere else.
 
 - The game asks for a signature only. It never sends a transaction or asks for a key.
 - Bought items sit apart from things earned in the game. They cannot be sold or traded for in-game Silver, and resetting progress keeps them.

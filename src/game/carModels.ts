@@ -140,7 +140,7 @@ const d33 = car(4.38, 1.745, 1.265, 2.51, 0.95, 0.65, [1.43, 0.87], [2.07, 2.65]
 const list = (shape: CarShape, color: number, rim: Surface, spokes: number, wing: CarShape['wing'], more: Partial<CarShape> = {}): Listed => ({ shape: { ...shape, rim, spokes, wing, ...more }, paint: color });
 const [BLUE, WHITE, SILVER, BLACK, GREY, YELLOW, RED] = [0x1f4fa8, 0xe9ecea, 0xa9b3ba, 0x1c1f25, 0x59626d, 0xe3b51d, 0xb8252c];
 const wide = { flares: true };
-/** The 30 cars sold in the marketplace, by model id: shape and paint only. Prices and stock live with the listings. */
+/** The 36 cars sold in the marketplace, by model id: shape and paint only. Prices and stock live with the listings. */
 export const MARKET_CARS: Record<string, Listed> = {
   'legacy-rs-ra-bc5': list(legacy, WHITE, 'alloy', 5, 'low', { scoop: true }),
   'skyline-nismo-bnr32': list(r32, GREY, 'alloy', 5, 'tall', wide),
@@ -172,6 +172,12 @@ export const MARKET_CARS: Record<string, Listed> = {
   'skyline-bnr34': list(r34, BLUE, 'bronze', 6, 'tall', wide),
   'lancer-evo-x-ralliart': list(cz4, WHITE, 'darkAlloy', 10, 'gt', { ...wide, hoodPanel: 'carbon', slashes: true }),
   'eclipse-gsx-d33a': list(d33, 0x6fae2e, 'white', 5, 'tall'),
+  'rx7-fd3s': list(car(4.285, 1.76, 1.23, 2.425, 0.91, 0.58, [1.42, 0.84], [2.08, 2.62], [3.62, 0.94], 2, 'slim', 'round'), RED, 'alloy', 5, 'low'),
+  'bmw-e30-m50': list(car(4.325, 1.645, 1.38, 2.57, 0.75, 0.74, [1.42, 0.93], [1.95, 2.95], [3.55, 0.96], 2, 'tall', 'block', { sport: false }), 0x2b3f73, 'alloy', 10, 'lip'),
+  'mercedes-r170': list(car(4.01, 1.715, 1.28, 2.4, 0.79, 0.72, [1.5, 0.93], [2.02, 2.55], [3.1, 0.98], 2, 'swept', 'block'), SILVER, 'alloy', 5, 'lip'),
+  'toyota-hilux': list(car(4.7, 1.69, 1.79, 2.84, 0.74, 1.02, [1.28, 1.14], [1.72, 2.5], [2.68, 1.14], 2, 'tall', 'block', { bed: true, clearance: 0.36, wheel: 0.38, sport: false }), WHITE, 'white', 8, undefined, wide),
+  'nissan-280sx': list(car(4.42, 1.69, 1.295, 2.32, 0.95, 0.66, [1.62, 0.9], [2.28, 2.9], [3.95, 0.95], 2, 'tall', 'block', { sport: false }), 0x8a5a2b, 'alloy', 5, 'lip'),
+  'mazda-rx8-13b-msp': list(car(4.435, 1.77, 1.34, 2.7, 0.83, 0.68, [1.38, 0.92], [2.08, 2.85], [3.78, 1.0], 4, 'swept', 'round', { wheel: 0.33 }), 0xc4262e, 'darkAlloy', 5, 'low'),
 };
 export function createMarketCar(id: string): THREE.Group | null {
   const entry = MARKET_CARS[id];
@@ -179,14 +185,14 @@ export function createMarketCar(id: string): THREE.Group | null {
 }
 // ---- Aftermarket catalogue: the cars in data/vehicles.lua, by id ----
 const AFTERMARKET_SHAPES: Record<string, Listed> = {
-  rx7_fd3s: list(car(4.285, 1.76, 1.23, 2.425, 0.91, 0.58, [1.42, 0.84], [2.08, 2.62], [3.62, 0.94], 2, 'slim', 'round'), RED, 'alloy', 5, 'low'),
-  bmw_e30_m50: list(car(4.325, 1.645, 1.38, 2.57, 0.75, 0.74, [1.42, 0.93], [1.95, 2.95], [3.55, 0.96], 2, 'tall', 'block', { sport: false }), 0x2b3f73, 'alloy', 10, 'lip'),
-  mercedes_r170: list(car(4.01, 1.715, 1.28, 2.4, 0.79, 0.72, [1.5, 0.93], [2.02, 2.55], [3.1, 0.98], 2, 'swept', 'block'), SILVER, 'alloy', 5, 'lip'),
-  toyota_hilux: list(car(4.7, 1.69, 1.79, 2.84, 0.74, 1.02, [1.28, 1.14], [1.72, 2.5], [2.68, 1.14], 2, 'tall', 'block', { bed: true, clearance: 0.36, wheel: 0.38, sport: false }), WHITE, 'white', 8, undefined, wide),
-  nissan_280sx: list(car(4.42, 1.69, 1.295, 2.32, 0.95, 0.66, [1.62, 0.9], [2.28, 2.9], [3.95, 0.95], 2, 'tall', 'block', { sport: false }), 0x8a5a2b, 'alloy', 5, 'lip'),
+  rx7_fd3s: MARKET_CARS['rx7-fd3s'],
+  bmw_e30_m50: MARKET_CARS['bmw-e30-m50'],
+  mercedes_r170: MARKET_CARS['mercedes-r170'],
+  toyota_hilux: MARKET_CARS['toyota-hilux'],
+  nissan_280sx: MARKET_CARS['nissan-280sx'],
   lancer_evo_x_ralliart: MARKET_CARS['lancer-evo-x-ralliart'],
   nissan_skyline_r32_gtr: MARKET_CARS['skyline-bnr32'],
-  mazda_rx8_13b_msp: list(car(4.435, 1.77, 1.34, 2.7, 0.83, 0.68, [1.38, 0.92], [2.08, 2.85], [3.78, 1.0], 4, 'swept', 'round', { wheel: 0.33 }), 0xc4262e, 'darkAlloy', 5, 'low'),
+  mazda_rx8_13b_msp: MARKET_CARS['mazda-rx8-13b-msp'],
   subaru_impreza_wrx_sti_gc8: list({ ...gc8, doors: 2 }, BLUE, 'gold', 6, 'tall', { scoop: true }),
 };
 export function createAftermarketCar(id: string): THREE.Group | null {

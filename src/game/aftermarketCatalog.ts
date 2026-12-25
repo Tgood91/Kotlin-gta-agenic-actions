@@ -30,7 +30,15 @@ export const PHOTO_CREDITS: PhotoCredit[] = [
 ];
 
 /** The same car on the testnet marketplace, where it can be bought to drive. */
-export const SHOP_CAR: Record<string, string> = { nissan_skyline_r32_gtr: 'skyline-bnr32', lancer_evo_x_ralliart: 'lancer-evo-x-ralliart' };
+export const SHOP_CAR: Record<string, string> = {
+  nissan_skyline_r32_gtr: 'skyline-bnr32', lancer_evo_x_ralliart: 'lancer-evo-x-ralliart', subaru_impreza_wrx_sti_gc8: 'impreza-sti-gc8',
+  rx7_fd3s: 'rx7-fd3s',
+  bmw_e30_m50: 'bmw-e30-m50',
+  mercedes_r170: 'mercedes-r170',
+  toyota_hilux: 'toyota-hilux',
+  nissan_280sx: 'nissan-280sx',
+  mazda_rx8_13b_msp: 'mazda-rx8-13b-msp',
+};
 
 const ASPIRATION: Record<string, string> = {
   naturally_aspirated: 'Naturally aspirated', sequential_twin_turbo: 'Sequential twin turbo', twin_turbo: 'Twin turbo', single_turbo: 'Single turbo',
