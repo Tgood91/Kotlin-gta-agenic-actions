@@ -49,6 +49,12 @@ const CARS: Record<string, [name: string, power: number, drive: 'AWD' | 'RWD' | 
   'wrx-s208-vab': ['Subaru WRX STI S208', 329, 'AWD'],
   'wrx-ej20-final-vab': ['WRX STI EJ20 Final Edition', 308, 'AWD'],
   'gtr-nismo-se-r35': ['Nissan GT-R NISMO Special Edition', 600, 'AWD'],
+  'rx7-fd3s': ['Mazda RX-7 FD3S', 280, 'RWD'],
+  'bmw-e30-m50': ['BMW E30', 192, 'RWD'],
+  'mercedes-r170': ['Mercedes R170', 354, 'RWD'],
+  'toyota-hilux': ['Toyota Hilux', 97, 'AWD'],
+  'nissan-280sx': ['Nissan 280SX', 182, 'RWD'],
+  'mazda-rx8-13b-msp': ['Mazda RX-8', 250, 'RWD'],
 };
 
 export const marketCarId = (item: string): MarketCarId => `market:${item}`;
