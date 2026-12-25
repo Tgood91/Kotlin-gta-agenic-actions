@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import relief from '../assets/downtown/rockies-height.json';
-import { pbr } from './downtownWorld';
+import { pbr, texture } from './downtownWorld';
 
 const heights = (() => {
   const raw = atob(relief.heights);
@@ -35,7 +35,7 @@ function parts() {
   const snow = pbr('rockies', 1, look);
   // The foothills are the same ground in summer colours, so only the colour map differs
   const green = snow.clone();
-  green.map = pbr('foothills', 1, look).map;
+  green.map = texture('foothills', 'color', 1);
   return (shared = { near: massif(138, 92, 52), snow, green });
 }
 
