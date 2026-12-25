@@ -1,8 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Code2, Crosshair, Play, RotateCcw, Search, Shield, Wrench, X } from 'lucide-react';
 import {
+  AFTERMARKET_PARTS,
+  AFTERMARKET_TIER_CAP_OVER_MAX,
+  effectiveUpgradeLevels,
   getMapInfo,
   getUpgradeCost,
+  getVehicleSpec,
   JOBS,
   OPS,
   PAINT_SWATCHES,
@@ -41,6 +45,8 @@ import {
 } from '../game/marketplaceVerification';
 import { ON_FOOT_WEAPONS, TEFLON_ARMOUR_SPEC } from '../game/onFootWeapons';
 import {
+  AftermarketPartId,
+  AftermarketPartSpec,
   GarageTab,
   LuaMarketCategory,
   LuaMarketItem,
@@ -63,6 +69,7 @@ interface GarageModalProps {
   onSelectOrBuyVehicle: (id: VehicleId) => void;
   onSetPaint: (hex: string) => void;
   onBuyUpgrade: (key: UpgradeKey) => void;
+  onBuyAftermarketPart: (id: AftermarketPartId) => void;
   onSelectOrBuyWeapon: (id: WeaponId) => void;
   onSelectOrBuyOnFootWeapon: (id: OnFootWeaponId) => void;
   onBuyTeflonArmour: () => void;
@@ -95,6 +102,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
   onSelectOrBuyVehicle,
   onSetPaint,
   onBuyUpgrade,
+  onBuyAftermarketPart,
   onSelectOrBuyWeapon,
   onSelectOrBuyOnFootWeapon,
   onBuyTeflonArmour,
@@ -193,11 +201,60 @@ export const GarageModal: React.FC<GarageModalProps> = ({
   const tabs: Array<{ id: GarageTab; label: string }> = [
     { id: 'vehicles', label: 'Vehicles' },
     { id: 'upgrades', label: 'Upgrades' },
+    { id: 'aftermarket', label: 'Aftermarket' },
     { id: 'weapons', label: 'Weapons' },
     { id: 'jobs', label: 'Jobs' },
     { id: 'ops', label: 'Tactical Ops' },
     { id: 'marketplace', label: 'Lua Marketplace' },
   ];
+
+  const fittedHere = save.aftermarketParts[save.equippedVehicle] ?? [];
+  const equippedVehicleName = getVehicleSpec(save.equippedVehicle).name;
+  const chassisParts = AFTERMARKET_PARTS.filter((p) => p.category !== 'weapon');
+  const turretParts = AFTERMARKET_PARTS.filter((p) => p.category === 'weapon');
+
+  const renderPartCard = (part: AftermarketPartSpec) => {
+    const installed = fittedHere.includes(part.id);
+    const shopSpec = UPGRADES.find((u) => u.key === part.stat);
+    const cap = (shopSpec?.maxLevel ?? 0) + AFTERMARKET_TIER_CAP_OVER_MAX;
+    const atCap = effectiveUpgradeLevels(save, save.equippedVehicle)[part.stat] >= cap;
+    const canAfford = save.cash >= part.price;
+    return (
+      <div
+        key={part.id}
+        className="p-4 rounded-xl border border-white/10 bg-[#182128] flex flex-col justify-between"
+      >
+        <div>
+          <div className="flex items-baseline justify-between gap-2">
+            <h4 className="font-display text-base font-bold text-[#f6f3ed]">{part.name}</h4>
+            <span className="text-[11px] uppercase tracking-wide text-[#9cb0be]">{part.category}</span>
+          </div>
+          <p className="text-xs text-[#b5c2cb] mt-1.5 leading-relaxed">{part.description}</p>
+          <div className="mt-2 text-[11px] text-[#9cb0be]">{part.bonusLabel}</div>
+        </div>
+
+        <div className="mt-4 pt-3 border-t border-white/8 flex items-center justify-between gap-2">
+          <span className="text-xs font-mono-num text-[#d8e1e7]">
+            {installed ? `Fitted to ${equippedVehicleName}` : `${part.price.toLocaleString()} Silver`}
+          </span>
+          <button
+            type="button"
+            disabled={installed || atCap || !canAfford}
+            onClick={() => onBuyAftermarketPart(part.id)}
+            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              installed || atCap
+                ? 'bg-white/8 text-[#9cb0be] cursor-default'
+                : canAfford
+                  ? 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                  : 'bg-white/6 text-white/35 cursor-not-allowed'
+            }`}
+          >
+            {installed ? 'Fitted' : atCap ? 'Maxed' : 'Fit'}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const handleRunLua = () => {
     if (draftCheck.error) return;
@@ -441,6 +498,17 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* TAB: AFTERMARKET BOLT-ON PARTS (fitted to the equipped vehicle) */}
+          {activeTab === 'aftermarket' && (
+            <div className="space-y-4">
+              <p className="text-xs text-[#b5c2cb] leading-relaxed">
+                Parts are fitted to <span className="text-[#f6f3ed] font-semibold">{equippedVehicleName}</span>, the
+                vehicle you are driving. Each part adds one tier to its stat on that vehicle only.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{chassisParts.map(renderPartCard)}</div>
             </div>
           )}
 
@@ -692,6 +760,13 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       </div>
                     );
                   })}
+
+                  <div className="pt-4 border-t border-white/10 space-y-3">
+                    <h4 className="font-display text-sm font-bold text-[#f6f3ed]">
+                      Turret Mods · fitted to {equippedVehicleName}
+                    </h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{turretParts.map(renderPartCard)}</div>
+                  </div>
                 </div>
               )}
             </div>

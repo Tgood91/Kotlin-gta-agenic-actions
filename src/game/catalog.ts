@@ -7,12 +7,15 @@ import {
 import { marketCarSpec, settleEquipped } from './marketItems';
 import { BETA_FREE_ON_FOOT_WEAPONS } from './onFootWeapons';
 import {
+  AftermarketPartId,
+  AftermarketPartSpec,
   CalgaryMapInfo,
   JobSpec,
   MapId,
   OpSpec,
   PaintSwatch,
   SaveData,
+  UpgradeKey,
   UpgradeSpec,
   VehicleId,
   VehicleSpec,
@@ -229,6 +232,87 @@ export const UPGRADES: UpgradeSpec[] = [
     bonusPerLevelLabel: '+14% Weapon DPS',
   },
 ];
+
+/** Bolt-on parts. Each one fitted to a vehicle adds one tier to its stat on that vehicle only. */
+export const AFTERMARKET_PARTS: AftermarketPartSpec[] = [
+  {
+    id: 'sport_intake',
+    name: 'Sport Air Intake',
+    description: 'Cold-air intake and tuned runners that free up the top end on tarmac and expressway.',
+    category: 'drivetrain',
+    stat: 'engine',
+    price: 600,
+    bonusLabel: '+1 Engine tier',
+  },
+  {
+    id: 'nitro_injector',
+    name: 'Nitro Injector Kit',
+    description: 'Second nitro line and a larger tank for longer boosts between drift chains.',
+    category: 'drivetrain',
+    stat: 'nitro',
+    price: 700,
+    bonusLabel: '+1 Nitro tier',
+  },
+  {
+    id: 'competition_tires',
+    name: 'Competition Tyre Set',
+    description: 'Sticky compound tyres that hold a drift angle longer and grip harder through corners.',
+    category: 'chassis',
+    stat: 'tires',
+    price: 550,
+    bonusLabel: '+1 Tyre tier',
+  },
+  {
+    id: 'rollcage_plate',
+    name: 'Armoured Rollcage Plate',
+    description: 'Bolt-on steel plate across the rollcage that absorbs hits before the chassis takes them.',
+    category: 'chassis',
+    stat: 'armor',
+    price: 750,
+    bonusLabel: '+1 Armour tier',
+  },
+  {
+    id: 'turret_brace',
+    name: 'Turret Recoil Brace',
+    description: 'Reinforced mount that steadies the roof turret, adding damage per shot.',
+    category: 'weapon',
+    stat: 'weapon',
+    price: 800,
+    bonusLabel: '+1 Weapon tier (damage)',
+  },
+  {
+    id: 'turret_coolant',
+    name: 'Turret Coolant Loop',
+    description: 'Liquid cooling loop for the turret barrels that keeps the fire rate up under sustained fire.',
+    category: 'weapon',
+    stat: 'weapon',
+    price: 650,
+    bonusLabel: '+1 Weapon tier (rate)',
+  },
+];
+
+/** Extra tiers a part-stacked stat may reach beyond its shop maximum. */
+export const AFTERMARKET_TIER_CAP_OVER_MAX = 2;
+
+export function getAftermarketPartSpec(id: AftermarketPartId): AftermarketPartSpec {
+  return AFTERMARKET_PARTS.find((p) => p.id === id) ?? AFTERMARKET_PARTS[0];
+}
+
+/** The shop levels for a vehicle with its fitted parts added on top, capped so parts cannot run away. */
+export function effectiveUpgradeLevels(save: SaveData, vehicleId: VehicleId): Record<UpgradeKey, number> {
+  const levels: Record<UpgradeKey, number> = { ...save.upgrades };
+  const fitted = save.aftermarketParts[vehicleId] ?? [];
+  for (const partId of fitted) {
+    const part = AFTERMARKET_PARTS.find((p) => p.id === partId);
+    if (!part) continue;
+    levels[part.stat] += 1;
+  }
+  for (const spec of UPGRADES) {
+    const cap = spec.maxLevel + AFTERMARKET_TIER_CAP_OVER_MAX;
+    levels[spec.key] = Math.min(levels[spec.key], cap);
+  }
+  return levels;
+}
 
 export const CALGARY_MAPS: CalgaryMapInfo[] = [
   {
@@ -586,6 +670,7 @@ export const DEFAULT_SAVE: SaveData = {
     armor: 1,
     weapon: 1,
   },
+  aftermarketParts: {},
   currentMap: 'downtown_calgary',
   marketInventory: {},
   marketWallet: null,
@@ -616,6 +701,9 @@ export function loadSaveData(): SaveData {
       upgrades: {
         ...DEFAULT_SAVE.upgrades,
         ...(parsed.upgrades ?? {}),
+      },
+      aftermarketParts: {
+        ...(parsed.aftermarketParts ?? {}),
       },
       marketInventory: {
         ...(parsed.marketInventory ?? {}),

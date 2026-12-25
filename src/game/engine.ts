@@ -6,8 +6,11 @@ import { createViewModel } from './weaponModels';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AlpineAudioSynth } from './audio';
 import {
+  AFTERMARKET_TIER_CAP_OVER_MAX,
   clearSaveData,
   DEFAULT_SAVE,
+  effectiveUpgradeLevels,
+  getAftermarketPartSpec,
   getMapInfo,
   getUpgradeCost,
   getVehicleSpec,
@@ -33,7 +36,7 @@ import {
   streetPrice,
 } from './cityJobs';
 import { fetchCity, getCity, isCityMap, Point, pursue, StreetRider, wander } from './downtown';
-import { LuaMarketItem } from './types';
+import { AftermarketPartId, LuaMarketItem } from './types';
 import { buildCalgaryMap, BuiltCalgaryMap } from './maps';
 import {
   createBarricadeModel,
@@ -835,6 +838,26 @@ export class ChinookGameEngine {
     this.recomputePlayerStats(true);
     this.audio.playCashReward();
     this.showToast(`${spec.name} upgraded to Lv.${current + 1}`, 'cash');
+    this.commitSave();
+    return true;
+  }
+
+  /** Fit a bolt-on part to the equipped vehicle. Each part fits once per vehicle. */
+  public buyAftermarketPart(partId: AftermarketPartId): boolean {
+    const part = getAftermarketPartSpec(partId);
+    const vehicleId = this.save.equippedVehicle;
+    const fitted = this.save.aftermarketParts[vehicleId] ?? [];
+    if (fitted.includes(partId)) return false;
+    const shopSpec = UPGRADES.find((u) => u.key === part.stat);
+    if (!shopSpec) return false;
+    const cap = shopSpec.maxLevel + AFTERMARKET_TIER_CAP_OVER_MAX;
+    if (effectiveUpgradeLevels(this.save, vehicleId)[part.stat] >= cap) return false;
+    if (this.save.cash < part.price) return false;
+    this.save.cash -= part.price;
+    this.save.aftermarketParts[vehicleId] = [...fitted, partId];
+    this.recomputePlayerStats(false);
+    this.audio.playCashReward();
+    this.showToast(`Fitted ${part.name}`, 'cash');
     this.commitSave();
     return true;
   }
@@ -1860,7 +1883,7 @@ export class ChinookGameEngine {
 
   private recomputePlayerStats(healFull: boolean): void {
     const spec = getVehicleSpec(this.save.equippedVehicle);
-    const armorBonus = (this.save.upgrades.armor - 1) * 28;
+    const armorBonus = (effectiveUpgradeLevels(this.save, this.save.equippedVehicle).armor - 1) * 28;
     this.playerMaxHp = spec.maxHp + armorBonus;
     if (healFull) {
       this.playerHp = this.playerMaxHp;
@@ -1968,8 +1991,9 @@ export class ChinookGameEngine {
   private firePlayerWeapon(): void {
     if (this.weaponCooldown > 0 || this.isWrecked) return;
     const weapon = getWeaponSpec(this.save.equippedWeapon);
-    const dmgMult = 1 + (this.save.upgrades.weapon - 1) * 0.14;
-    const rateMult = 1 + (this.save.upgrades.weapon - 1) * 0.08;
+    const weaponLevel = effectiveUpgradeLevels(this.save, this.save.equippedVehicle).weapon;
+    const dmgMult = 1 + (weaponLevel - 1) * 0.14;
+    const rateMult = 1 + (weaponLevel - 1) * 0.08;
     this.weaponCooldown = weapon.fireInterval / rateMult;
 
     // Determine world aim direction from turret pivot
@@ -2517,7 +2541,7 @@ export class ChinookGameEngine {
         dt,
         input,
         spec,
-        this.save.upgrades,
+        effectiveUpgradeLevels(this.save, this.save.equippedVehicle),
         this.builtMap.colliders,
         this.builtMap.riverBands,
         this.builtMap.worldRadius,
@@ -3485,7 +3509,7 @@ export class ChinookGameEngine {
 
   private emitHud(): void {
     const weapon = getWeaponSpec(this.save.equippedWeapon);
-    const rateMult = 1 + (this.save.upgrades.weapon - 1) * 0.08;
+    const rateMult = 1 + (effectiveUpgradeLevels(this.save, this.save.equippedVehicle).weapon - 1) * 0.08;
     const maxCd = weapon.fireInterval / rateMult;
     const weaponCooldownRatio = Math.max(0, Math.min(1, 1 - this.weaponCooldown / maxCd));
 

@@ -18,6 +18,7 @@ import {
 import { CityJobId, FoodItem, StreetGood } from './game/cityJobs';
 import { DEFAULT_PHOTO_SETTINGS, getPhotoFilterPreset } from './game/photoPostFx';
 import {
+  AftermarketPartId,
   GameMode,
   GarageTab,
   HudSnapshot,
@@ -200,6 +201,10 @@ export default function App() {
 
   const handleBuyUpgrade = useCallback((key: UpgradeKey) => {
     engineRef.current?.buyUpgrade(key);
+  }, []);
+
+  const handleBuyAftermarketPart = useCallback((id: AftermarketPartId) => {
+    engineRef.current?.buyAftermarketPart(id);
   }, []);
 
   const handleSelectOrBuyWeapon = useCallback((id: WeaponId) => {
@@ -439,6 +444,7 @@ export default function App() {
           onSelectOrBuyVehicle={handleSelectOrBuyVehicle}
           onSetPaint={handleSetPaint}
           onBuyUpgrade={handleBuyUpgrade}
+          onBuyAftermarketPart={handleBuyAftermarketPart}
           onSelectOrBuyWeapon={handleSelectOrBuyWeapon}
           onSelectOrBuyOnFootWeapon={handleSelectOrBuyOnFootWeapon}
           onBuyTeflonArmour={handleBuyTeflonArmour}

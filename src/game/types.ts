@@ -74,7 +74,7 @@ export type GameMode = 'title' | 'playing';
 
 export type ModalType = 'none' | 'garage' | 'map' | 'pause' | 'photo' | 'vendor' | 'controls';
 
-export type GarageTab = 'vehicles' | 'upgrades' | 'weapons' | 'jobs' | 'ops' | 'marketplace';
+export type GarageTab = 'vehicles' | 'upgrades' | 'aftermarket' | 'weapons' | 'jobs' | 'ops' | 'marketplace';
 
 export type PhotoFilterId =
   | 'none'
@@ -142,6 +142,27 @@ export interface UpgradeSpec {
   baseCost: number;
   costStep: number;
   bonusPerLevelLabel: string;
+}
+
+export type AftermarketPartId =
+  | 'sport_intake'
+  | 'nitro_injector'
+  | 'competition_tires'
+  | 'rollcage_plate'
+  | 'turret_brace'
+  | 'turret_coolant';
+
+export type AftermarketCategory = 'drivetrain' | 'chassis' | 'weapon';
+
+/** A bolt-on part. Each installed part adds one tier to the stat it names, on the vehicle it is fitted to. */
+export interface AftermarketPartSpec {
+  id: AftermarketPartId;
+  name: string;
+  description: string;
+  category: AftermarketCategory;
+  stat: UpgradeKey;
+  price: number;
+  bonusLabel: string;
 }
 
 export interface PaintSwatch {
@@ -228,6 +249,8 @@ export interface SaveData {
   equippedOnFootWeapon: OnFootWeaponId;
   hasTeflonArmour: boolean;
   upgrades: Record<UpgradeKey, number>;
+  /** Bolt-on parts fitted to each vehicle, keyed by vehicle id. */
+  aftermarketParts: Record<string, AftermarketPartId[]>;
   currentMap: MapId;
   marketInventory: Record<string, number>;
   /** The wallet signed in to the marketplace, and what it owned at the last check. */
