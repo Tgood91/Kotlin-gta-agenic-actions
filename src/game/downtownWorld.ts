@@ -158,19 +158,21 @@ function addMarkings(batch: Batch, city: Downtown): void {
 
 const FILES = import.meta.glob('../assets/downtown/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 
-/** A PBR material from src/assets/downtown (built by tools/downtown-textures). `repeat` is tiles per UV unit. */
+/** One tiling texture from src/assets/downtown (built by tools/downtown-textures). `repeat` is tiles per UV unit. */
+export function texture(name: string, kind: 'color' | 'normal' | 'orm', repeat: number): THREE.Texture {
+  const t = new THREE.TextureLoader().load(FILES[`../assets/downtown/${name}-${kind}.webp`]);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.setScalar(repeat);
+  t.anisotropy = 8;
+  if (kind === 'color') t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** A PBR material from the three textures of that name. */
 export function pbr(name: string, repeat: number, options: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
-  const load = (map: string) => {
-    const t = new THREE.TextureLoader().load(FILES[`../assets/downtown/${name}-${map}.webp`]);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.setScalar(repeat);
-    t.anisotropy = 8;
-    return t;
-  };
-  const map = load('color');
-  map.colorSpace = THREE.SRGBColorSpace;
-  const orm = load('orm');
-  return new THREE.MeshStandardMaterial({ map, normalMap: load('normal'), aoMap: orm, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, vertexColors: true, ...options });
+  const map = texture(name, 'color', repeat);
+  const orm = texture(name, 'orm', repeat);
+  return new THREE.MeshStandardMaterial({ map, normalMap: texture(name, 'normal', repeat), aoMap: orm, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, vertexColors: true, ...options });
 }
 
 const GLASS = [0xbfd6e6, 0x9fb9cc, 0xcfd9dd, 0x8fb0b8, 0xb9c2d6, 0xd8cfc0, 0x86a0b5].map(C);
