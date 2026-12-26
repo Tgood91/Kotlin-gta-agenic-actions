@@ -230,12 +230,12 @@ export const GarageModal: React.FC<GarageModalProps> = ({
         {/* Top Modal Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-white/10">
           <div className="flex items-center gap-3">
-            <Wrench className="w-5 h-5 text-[#e89b3c]" />
+            <Wrench className="w-5 h-5 text-brand" />
             <div>
-              <h2 className="font-display text-lg font-bold text-[#f6f3ed] leading-tight">
+              <h2 className="font-display text-lg font-bold text-text leading-tight">
                 Alpine Garage &amp; Trade Hub
               </h2>
-              <p className="text-xs text-[#9ab0be] mt-0.5 font-mono-num">
+              <p className="text-xs text-muted mt-0.5 font-mono-num">
                 {save.cash.toLocaleString()} Silver · {save.rep} Rep · Active Sector: {currentMapInfo.name}
               </p>
             </div>
@@ -252,7 +252,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-lg bg-white/8 hover:bg-white/14 text-[#c7d3dc] hover:text-white transition-colors cursor-pointer"
+              className="p-2 rounded-lg bg-white/8 hover:bg-white/14 text-soft hover:text-white transition-colors cursor-pointer"
               aria-label="Close Garage"
             >
               <X className="w-4 h-4" />
@@ -271,8 +271,8 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 onClick={() => onTabChange(t.id)}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[#e89b3c] text-[#11171c]'
-                    : 'bg-white/5 text-[#b8c6d0] hover:bg-white/10 hover:text-white'
+                    ? 'bg-brand text-ink'
+                    : 'bg-white/5 text-soft hover:bg-white/10 hover:text-white'
                 }`}
               >
                 {t.label}
@@ -292,7 +292,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
           {activeTab === 'vehicles' && (
             <div className="space-y-6">
               <div>
-                <h3 className="text-xs font-semibold text-[#9fb2bf] mb-2.5">
+                <h3 className="text-xs font-semibold text-muted mb-2.5">
                   Equipped Vehicle Paint Finish
                 </h3>
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -305,7 +305,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                         onClick={() => onSetPaint(sw.hex)}
                         className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
                           isCurrent
-                            ? 'border-[#e89b3c] bg-white/10 text-white'
+                            ? 'border-brand bg-white/10 text-white'
                             : 'border-white/10 bg-white/4 text-[#b8c5ce] hover:bg-white/8'
                         }`}
                       >
@@ -330,31 +330,31 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       key={v.id}
                       className={`p-4 rounded-xl border flex flex-col justify-between ${
                         equipped
-                          ? 'border-[#e89b3c]/70 bg-[#1a242c]'
-                          : 'border-white/10 bg-[#182128]'
+                          ? 'border-brand/70 bg-raised'
+                          : 'border-white/10 bg-raised'
                       }`}
                     >
                       <div>
                         <div className="flex items-baseline justify-between gap-2">
-                          <h4 className="font-display text-base font-bold text-[#f6f3ed]">{v.name}</h4>
-                          <span className="text-xs text-[#9cb0be]">{v.classLabel}</span>
+                          <h4 className="font-display text-base font-bold text-text">{v.name}</h4>
+                          <span className="text-xs text-muted">{v.classLabel}</span>
                         </div>
-                        <p className="text-xs text-[#b5c2cb] mt-1.5 leading-relaxed">{v.description}</p>
-                        <div className="mt-3 grid grid-cols-4 gap-2 text-[11px] font-mono-num text-[#d5dee4]">
+                        <p className="text-xs text-soft mt-1.5 leading-relaxed">{v.description}</p>
+                        <div className="mt-3 grid grid-cols-4 gap-2 text-[11px] font-mono-num text-soft">
                           <div>
-                            <div className="text-[#8ba0ae]">Speed</div>
+                            <div className="text-muted">Speed</div>
                             <div>{Math.round(v.topSpeed * 3.8)} km/h</div>
                           </div>
                           <div>
-                            <div className="text-[#8ba0ae]">Accel</div>
+                            <div className="text-muted">Accel</div>
                             <div>{v.accel}</div>
                           </div>
                           <div>
-                            <div className="text-[#8ba0ae]">Drift</div>
+                            <div className="text-muted">Drift</div>
                             <div>{Math.round(v.driftControl * 100)}%</div>
                           </div>
                           <div>
-                            <div className="text-[#8ba0ae]">Hull</div>
+                            <div className="text-muted">Hull</div>
                             <div>{v.maxHp} HP</div>
                           </div>
                         </div>
@@ -374,11 +374,11 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           onClick={() => onSelectOrBuyVehicle(v.id)}
                           className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                             equipped
-                              ? 'bg-white/10 text-[#9cb0be] cursor-default'
+                              ? 'bg-white/10 text-muted cursor-default'
                               : owned
-                                ? 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                                ? 'bg-brand hover:bg-gold text-ink cursor-pointer'
                                 : canAfford
-                                  ? 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                                  ? 'bg-brand hover:bg-gold text-ink cursor-pointer'
                                   : 'bg-white/6 text-white/35 cursor-not-allowed'
                           }`}
                         >
@@ -403,27 +403,27 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 return (
                   <div
                     key={u.key}
-                    className="p-4 rounded-xl border border-white/10 bg-[#182128] flex flex-col justify-between"
+                    className="p-4 rounded-xl border border-white/10 bg-raised flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-baseline justify-between gap-2">
-                        <h4 className="font-display text-base font-bold text-[#f6f3ed]">{u.name}</h4>
-                        <span className="text-xs font-mono-num text-[#e89b3c]">
+                        <h4 className="font-display text-base font-bold text-text">{u.name}</h4>
+                        <span className="text-xs font-mono-num text-brand">
                           Lv.{level}/{u.maxLevel}
                         </span>
                       </div>
-                      <p className="text-xs text-[#b5c2cb] mt-1.5 leading-relaxed">{u.description}</p>
+                      <p className="text-xs text-soft mt-1.5 leading-relaxed">{u.description}</p>
                       <div className="mt-3 flex gap-1.5">
                         {Array.from({ length: u.maxLevel }).map((_, i) => (
                           <div
                             key={i}
                             className={`h-1.5 flex-1 rounded-sm ${
-                              i < level ? 'bg-[#e89b3c]' : 'bg-white/10'
+                              i < level ? 'bg-brand' : 'bg-white/10'
                             }`}
                           />
                         ))}
                       </div>
-                      <div className="mt-2 text-[11px] text-[#9cb0be]">{u.bonusPerLevelLabel} per tier</div>
+                      <div className="mt-2 text-[11px] text-muted">{u.bonusPerLevelLabel} per tier</div>
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-white/8 flex items-center justify-between">
@@ -436,9 +436,9 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                         onClick={() => onBuyUpgrade(u.key)}
                         className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                           isMax
-                            ? 'bg-white/8 text-[#9cb0be] cursor-default'
+                            ? 'bg-white/8 text-muted cursor-default'
                             : canAfford
-                              ? 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                              ? 'bg-brand hover:bg-gold text-ink cursor-pointer'
                               : 'bg-white/6 text-white/35 cursor-not-allowed'
                         }`}
                       >
@@ -464,8 +464,8 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     onClick={() => setWeaponSubTab('onfoot')}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                       weaponSubTab === 'onfoot'
-                        ? 'bg-[#e89b3c] text-[#11171c]'
-                        : 'bg-white/6 text-[#b8c6d0] hover:bg-white/12 hover:text-white'
+                        ? 'bg-brand text-ink'
+                        : 'bg-white/6 text-soft hover:bg-white/12 hover:text-white'
                     }`}
                   >
                     <Crosshair className="w-3.5 h-3.5" />
@@ -476,14 +476,14 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     onClick={() => setWeaponSubTab('turrets')}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       weaponSubTab === 'turrets'
-                        ? 'bg-[#e89b3c] text-[#11171c]'
-                        : 'bg-white/6 text-[#b8c6d0] hover:bg-white/12 hover:text-white'
+                        ? 'bg-brand text-ink'
+                        : 'bg-white/6 text-soft hover:bg-white/12 hover:text-white'
                     }`}
                   >
                     Vehicle Turrets ({WEAPONS.length})
                   </button>
                 </div>
-                <span className="text-[11px] font-mono-num text-[#9cb0be]">
+                <span className="text-[11px] font-mono-num text-muted">
                   Press V to step out · 1–8 to switch · R to reload
                 </span>
               </div>
@@ -494,29 +494,29 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   <div
                     className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-4 ${
                       save.hasTeflonArmour
-                        ? 'border-[#5ec8f2]/65 bg-[#16232d]'
-                        : 'border-white/12 bg-[#182128]'
+                        ? 'border-info/65 bg-[#16232d]'
+                        : 'border-white/12 bg-raised'
                     }`}
                   >
                     <div className="flex items-start gap-3 max-w-2xl">
-                      <Shield className="w-5 h-5 text-[#7cc6e8] shrink-0 mt-0.5" />
+                      <Shield className="w-5 h-5 text-info shrink-0 mt-0.5" />
                       <div>
                         <div className="flex items-center gap-2.5 flex-wrap">
-                          <h4 className="font-display text-base font-bold text-[#f6f3ed]">
+                          <h4 className="font-display text-base font-bold text-text">
                             {TEFLON_ARMOUR_SPEC.name}
                           </h4>
-                          <span className="text-xs font-mono-num text-[#7cc6e8]">
+                          <span className="text-xs font-mono-num text-info">
                             -{TEFLON_ARMOUR_SPEC.damageReductionPct}% Incoming Damage
                           </span>
                         </div>
-                        <p className="text-xs text-[#b5c2cb] mt-1 leading-relaxed">
+                        <p className="text-xs text-soft mt-1 leading-relaxed">
                           {TEFLON_ARMOUR_SPEC.description}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <span className="text-xs font-mono-num text-[#f0b254] font-bold">
+                      <span className="text-xs font-mono-num text-gold font-bold">
                         {save.hasTeflonArmour
                           ? 'Equipped'
                           : `${TEFLON_ARMOUR_SPEC.cashPrice.toLocaleString()} Silver`}
@@ -527,9 +527,9 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                         onClick={onBuyTeflonArmour}
                         className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                           save.hasTeflonArmour
-                            ? 'bg-white/10 text-[#9cb0be] cursor-default'
+                            ? 'bg-white/10 text-muted cursor-default'
                             : save.cash >= TEFLON_ARMOUR_SPEC.cashPrice
-                              ? 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                              ? 'bg-brand hover:bg-gold text-ink cursor-pointer'
                               : 'bg-white/6 text-white/35 cursor-not-allowed'
                         }`}
                       >
@@ -550,50 +550,50 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           key={fw.id}
                           className={`p-4 rounded-xl border flex flex-col justify-between ${
                             equipped
-                              ? 'border-[#e89b3c]/70 bg-[#1a242c]'
+                              ? 'border-brand/70 bg-raised'
                               : fw.betaFree
                                 ? 'border-[#a855f7]/55 bg-[#19202a]'
-                                : 'border-white/10 bg-[#182128]'
+                                : 'border-white/10 bg-raised'
                           }`}
                         >
                           <div>
                             <div className="flex items-start justify-between gap-2">
-                              <h4 className="font-display text-base font-bold text-[#f6f3ed]">
-                                {idx < 8 && <span className="text-[#9cb0be] font-mono-num mr-1.5">[{idx + 1}]</span>}
+                              <h4 className="font-display text-base font-bold text-text">
+                                {idx < 8 && <span className="text-muted font-mono-num mr-1.5">[{idx + 1}]</span>}
                                 {fw.name}
                               </h4>
                               <div className="flex flex-col items-end gap-1 shrink-0">
                                 {fw.betaFree && (
-                                  <span className="px-2 py-0.5 rounded bg-[#a855f7] text-[#11171c] text-[10px] font-extrabold tracking-wide uppercase">
+                                  <span className="px-2 py-0.5 rounded bg-[#a855f7] text-ink text-[10px] font-extrabold tracking-wide uppercase">
                                     FREE · BETA
                                   </span>
                                 )}
-                                <span className="text-[11px] text-[#9cb0be]">{fw.category}</span>
+                                <span className="text-[11px] text-muted">{fw.category}</span>
                               </div>
                             </div>
                             {fw.stars ? (
-                              <div className="mt-1 text-xs tracking-wider text-[#f0b254]" aria-label={`${fw.stars} stars`}>
+                              <div className="mt-1 text-xs tracking-wider text-gold" aria-label={`${fw.stars} stars`}>
                                 {'★'.repeat(fw.stars)}
                               </div>
                             ) : null}
-                            <p className="text-xs text-[#b5c2cb] mt-1.5 leading-relaxed">{fw.notes}</p>
-                            <div className="mt-3 grid grid-cols-4 gap-2 text-[11px] font-mono-num text-[#d5dee4]">
+                            <p className="text-xs text-soft mt-1.5 leading-relaxed">{fw.notes}</p>
+                            <div className="mt-3 grid grid-cols-4 gap-2 text-[11px] font-mono-num text-soft">
                               <div>
-                                <div className="text-[#8ba0ae]">Mag</div>
+                                <div className="text-muted">Mag</div>
                                 <div>{fw.magSize} rds</div>
                               </div>
                               <div>
-                                <div className="text-[#8ba0ae]">Damage</div>
+                                <div className="text-muted">Damage</div>
                                 <div>{fw.pellets > 1 ? `${fw.damage}×${fw.pellets}` : `-${fw.damage}`}</div>
                               </div>
                               <div>
-                                <div className="text-[#8ba0ae]">vs Teflon</div>
-                                <div className={fw.ignoresArmour ? 'text-[#f0b254]' : ''}>
+                                <div className="text-muted">vs Teflon</div>
+                                <div className={fw.ignoresArmour ? 'text-gold' : ''}>
                                   {fw.ignoresArmour ? 'Ignores' : `-${fw.vsTeflon}`}
                                 </div>
                               </div>
                               <div>
-                                <div className="text-[#8ba0ae]">Mode</div>
+                                <div className="text-muted">Mode</div>
                                 <div className="truncate">{fw.fireMode}</div>
                               </div>
                             </div>
@@ -621,9 +621,9 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                               onClick={() => onSelectOrBuyOnFootWeapon(fw.id)}
                               className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                                 equipped
-                                  ? 'bg-white/10 text-[#9cb0be] cursor-default'
+                                  ? 'bg-white/10 text-muted cursor-default'
                                   : owned || canAfford
-                                    ? 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                                    ? 'bg-brand hover:bg-gold text-ink cursor-pointer'
                                     : 'bg-white/6 text-white/35 cursor-not-allowed'
                               }`}
                             >
@@ -645,26 +645,26 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       <div
                         key={w.id}
                         className={`p-4 rounded-xl border flex flex-col justify-between ${
-                          equipped ? 'border-[#e89b3c]/70 bg-[#1a242c]' : 'border-white/10 bg-[#182128]'
+                          equipped ? 'border-brand/70 bg-raised' : 'border-white/10 bg-raised'
                         }`}
                       >
                         <div>
                           <div className="flex items-baseline justify-between gap-2">
-                            <h4 className="font-display text-base font-bold text-[#f6f3ed]">{w.name}</h4>
-                            <span className="text-xs text-[#9cb0be]">{w.typeLabel}</span>
+                            <h4 className="font-display text-base font-bold text-text">{w.name}</h4>
+                            <span className="text-xs text-muted">{w.typeLabel}</span>
                           </div>
-                          <p className="text-xs text-[#b5c2cb] mt-1.5 leading-relaxed">{w.description}</p>
-                          <div className="mt-3 grid grid-cols-3 gap-2 text-[11px] font-mono-num text-[#d5dee4]">
+                          <p className="text-xs text-soft mt-1.5 leading-relaxed">{w.description}</p>
+                          <div className="mt-3 grid grid-cols-3 gap-2 text-[11px] font-mono-num text-soft">
                             <div>
-                              <div className="text-[#8ba0ae]">Damage</div>
+                              <div className="text-muted">Damage</div>
                               <div>{w.damage}</div>
                             </div>
                             <div>
-                              <div className="text-[#8ba0ae]">Fire Rate</div>
+                              <div className="text-muted">Fire Rate</div>
                               <div>{(1 / w.fireInterval).toFixed(1)}/s</div>
                             </div>
                             <div>
-                              <div className="text-[#8ba0ae]">Special</div>
+                              <div className="text-muted">Special</div>
                               <div>
                                 {w.slowDuration > 0
                                   ? 'EMP Slow'
@@ -690,9 +690,9 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                             onClick={() => onSelectOrBuyWeapon(w.id)}
                             className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                               equipped
-                                ? 'bg-white/10 text-[#9cb0be] cursor-default'
+                                ? 'bg-white/10 text-muted cursor-default'
                                 : owned || canAfford
-                                  ? 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                                  ? 'bg-brand hover:bg-gold text-ink cursor-pointer'
                                   : 'bg-white/6 text-white/35 cursor-not-allowed'
                             }`}
                           >
@@ -704,7 +704,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   })}
 
                   <div className="md:col-span-2 pt-4 border-t border-white/10 space-y-3">
-                    <h4 className="font-display text-sm font-bold text-[#f6f3ed]">Turret mods for the {getVehicleSpec(save.equippedVehicle).name}</h4>
+                    <h4 className="font-display text-sm font-bold text-text">Turret mods for the {getVehicleSpec(save.equippedVehicle).name}</h4>
                     <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {AFTERMARKET_PARTS.filter((p) => p.category === 'weapon').map((p) => <PartCard key={p.id} part={p} save={save} onBuy={onBuyAftermarketPart} />)}
                     </ul>
@@ -722,16 +722,16 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 return (
                   <div
                     key={j.id}
-                    className="p-4 rounded-xl border border-white/10 bg-[#182128] flex flex-col justify-between"
+                    className="p-4 rounded-xl border border-white/10 bg-raised flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-baseline justify-between gap-2">
-                        <h4 className="font-display text-base font-bold text-[#f6f3ed]">{j.title}</h4>
-                        <span className="text-xs text-[#9cb0be]">{mInfo.name}</span>
+                        <h4 className="font-display text-base font-bold text-text">{j.title}</h4>
+                        <span className="text-xs text-muted">{mInfo.name}</span>
                       </div>
-                      <p className="text-xs text-[#b5c2cb] mt-1.5 leading-relaxed">{j.description}</p>
-                      <div className="mt-3 text-xs font-mono-num text-[#d5dee4]">
-                        Payout: <span className="text-[#f0b254]">{j.rewardCash.toLocaleString()} Silver</span> · +{j.rewardRep} Rep · {j.timeLimit}s
+                      <p className="text-xs text-soft mt-1.5 leading-relaxed">{j.description}</p>
+                      <div className="mt-3 text-xs font-mono-num text-soft">
+                        Payout: <span className="text-gold">{j.rewardCash.toLocaleString()} Silver</span> · +{j.rewardRep} Rep · {j.timeLimit}s
                       </div>
                     </div>
                     <div className="mt-4 pt-3 border-t border-white/8 flex justify-end">
@@ -741,7 +741,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           onStartJob(j.id);
                           onClose();
                         }}
-                        className="px-4 py-1.5 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] text-xs font-semibold cursor-pointer transition-colors"
+                        className="px-4 py-1.5 rounded-lg bg-brand hover:bg-gold text-ink text-xs font-semibold cursor-pointer transition-colors"
                       >
                         Start Job
                       </button>
@@ -761,17 +761,17 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 return (
                   <div
                     key={op.id}
-                    className="p-4 rounded-xl border border-white/10 bg-[#182128] flex flex-col justify-between"
+                    className="p-4 rounded-xl border border-white/10 bg-raised flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-baseline justify-between gap-2">
-                        <h4 className="font-display text-base font-bold text-[#f6f3ed]">{op.title}</h4>
+                        <h4 className="font-display text-base font-bold text-text">{op.title}</h4>
                         <span className="text-xs font-medium text-[#e07a5f]">{op.difficulty}</span>
                       </div>
-                      <div className="text-[11px] text-[#9cb0be] mt-0.5">{mInfo.name}</div>
-                      <p className="text-xs text-[#b5c2cb] mt-2 leading-relaxed">{op.description}</p>
-                      <div className="mt-3 text-xs font-mono-num text-[#d5dee4]">
-                        Bounty: <span className="text-[#f0b254]">{op.rewardCash.toLocaleString()} Silver</span> · +{op.rewardRep} Rep
+                      <div className="text-[11px] text-muted mt-0.5">{mInfo.name}</div>
+                      <p className="text-xs text-soft mt-2 leading-relaxed">{op.description}</p>
+                      <div className="mt-3 text-xs font-mono-num text-soft">
+                        Bounty: <span className="text-gold">{op.rewardCash.toLocaleString()} Silver</span> · +{op.rewardRep} Rep
                         {op.repRequired > 0 && ` · Req ${op.repRequired} Rep`}
                       </div>
                     </div>
@@ -785,7 +785,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                         }}
                         className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                           unlocked
-                            ? 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                            ? 'bg-brand hover:bg-gold text-ink cursor-pointer'
                             : 'bg-white/6 text-white/35 cursor-not-allowed'
                         }`}
                       >
@@ -804,10 +804,10 @@ export const GarageModal: React.FC<GarageModalProps> = ({
               {/* Marketplace Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
                 <div>
-                  <div className="text-sm font-display font-bold text-[#f6f3ed]">
+                  <div className="text-sm font-display font-bold text-text">
                     Multi-Region Lua Marketplace · {parsedMarket.items.length} Listings
                   </div>
-                  <div className="text-xs text-[#9cb0be] mt-0.5 font-mono-num">
+                  <div className="text-xs text-muted mt-0.5 font-mono-num">
                     Engine {parsedMarket.version} · Tax {Math.round(parsedMarket.tradeTaxRate * 100)}% · Local Pricing: {currentMapInfo.name}
                   </div>
                 </div>
@@ -825,7 +825,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     onClick={() => setLuaView((v) => (v === 'gatekeeper_lua' ? 'none' : 'gatekeeper_lua'))}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                       luaView === 'gatekeeper_lua'
-                        ? 'bg-[#e89b3c] text-[#11171c]'
+                        ? 'bg-brand text-ink'
                         : 'bg-white/8 hover:bg-white/14 text-[#e4ecf2]'
                     }`}
                   >
@@ -837,7 +837,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     onClick={() => setLuaView((v) => (v === 'market_lua' ? 'none' : 'market_lua'))}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                       luaView === 'market_lua'
-                        ? 'bg-[#e89b3c] text-[#11171c]'
+                        ? 'bg-brand text-ink'
                         : 'bg-white/8 hover:bg-white/14 text-[#e4ecf2]'
                     }`}
                   >
@@ -849,7 +849,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     onClick={() => setLuaView((v) => (v === 'core_parity' ? 'none' : 'core_parity'))}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                       luaView === 'core_parity'
-                        ? 'bg-[#e89b3c] text-[#11171c]'
+                        ? 'bg-brand text-ink'
                         : 'bg-white/8 hover:bg-white/14 text-[#e4ecf2]'
                     }`}
                   >
@@ -861,7 +861,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     onClick={() => setLuaView((v) => (v === 'contracts' ? 'none' : 'contracts'))}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                       luaView === 'contracts'
-                        ? 'bg-[#e89b3c] text-[#11171c]'
+                        ? 'bg-brand text-ink'
                         : 'bg-white/8 hover:bg-white/14 text-[#e4ecf2]'
                     }`}
                   >
@@ -872,21 +872,21 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
               {/* Base Sepolia (84532) Marketplace Contract Verification Console */}
               {luaView === 'contracts' && (
-                <div className="p-4 rounded-xl border border-[#e89b3c]/40 bg-[#0e1419] space-y-3 text-xs">
+                <div className="p-4 rounded-xl border border-brand/40 bg-[#0e1419] space-y-3 text-xs">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <div className="font-semibold text-[#f5f2eb]">
+                      <div className="font-semibold text-text">
                         Marketplace Verification · Base Sepolia ({verificationReport.chainId})
                       </div>
-                      <div className="text-[11px] text-[#9ab0be] mt-0.5">
+                      <div className="text-[11px] text-muted mt-0.5">
                         Spec: <span className="font-mono-num">contracts/CalgaryMarketplace.sol</span> · No mainnet broadcast or private keys in client.
                       </div>
                     </div>
                     <span
                       className={`px-2.5 py-1 rounded-md font-mono-num text-[11px] font-bold border ${
                         verificationReport.deploymentStatus === 'NOT_DEPLOYED'
-                          ? 'bg-[#2e2018] text-[#f5d29c] border-[#e89b3c]/45'
-                          : 'bg-[#162833] text-[#7cc6e8] border-[#5ec8f2]/45'
+                          ? 'bg-[#2e2018] text-[#f5d29c] border-brand/45'
+                          : 'bg-[#162833] text-info border-info/45'
                       }`}
                     >
                       {verificationReport.deploymentStatus === 'NOT_DEPLOYED'
@@ -906,8 +906,8 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           {chk.passed ? '✅' : '⚠️'}
                         </span>
                         <div className="min-w-0">
-                          <div className="font-semibold text-[#f5f2eb] text-[11px]">{chk.label}</div>
-                          <div className="text-[10px] font-mono-num text-[#9ab0be] break-words mt-0.5">
+                          <div className="font-semibold text-text text-[11px]">{chk.label}</div>
+                          <div className="text-[10px] font-mono-num text-muted break-words mt-0.5">
                             {chk.detail}
                           </div>
                         </div>
@@ -917,7 +917,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
                   {/* Optional Base Sepolia Contract Addresses (User-Supplied After Real Deployment) */}
                   <div className="p-3 rounded-lg bg-black/25 border border-white/10 space-y-2">
-                    <div className="text-[11px] font-semibold text-[#f5f2eb]">
+                    <div className="text-[11px] font-semibold text-text">
                       Deployed Base Sepolia Addresses (leave blank until deployed)
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
@@ -933,20 +933,20 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                         const valid = isValidEvmAddress(trimmed);
                         return (
                           <div key={field.key} className="space-y-1">
-                            <label className="text-[10px] text-[#9ab0be] block">{field.label}</label>
+                            <label className="text-[10px] text-muted block">{field.label}</label>
                             <input
                               type="text"
                               value={val}
                               onChange={(e) => updateContractRef(field.key, e.target.value)}
                               placeholder="0x..."
-                              className="w-full px-2.5 py-1.5 rounded bg-[#0c1116] border border-white/15 text-[11px] font-mono-num text-[#f5f2eb] placeholder:text-white/25 focus:outline-none focus:border-[#e89b3c]"
+                              className="w-full px-2.5 py-1.5 rounded bg-[#0c1116] border border-white/15 text-[11px] font-mono-num text-text placeholder:text-white/25 focus:outline-none focus:border-brand"
                             />
                             {trimmed.length > 0 && valid && (
                               <a
                                 href={`${BASE_SEPOLIA_EXPLORER}/address/${trimmed}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-[10px] text-[#7cc6e8] hover:underline inline-block"
+                                className="text-[10px] text-info hover:underline inline-block"
                               >
                                 Inspect on BaseScan Sepolia ↗
                               </a>
@@ -966,7 +966,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       <button
                         type="button"
                         onClick={handleComputeDigest}
-                        className="px-3 py-1.5 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] font-semibold text-[11px] cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-brand hover:bg-gold text-ink font-semibold text-[11px] cursor-pointer"
                       >
                         Compute SHA-256 Digest
                       </button>
@@ -996,13 +996,13 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
               {/* Calgary Core v4.1 + Golden Cases Parity Console */}
               {luaView === 'core_parity' && (
-                <div className="p-4 rounded-xl border border-[#5ec8f2]/35 bg-[#0e1419] space-y-3 text-xs">
+                <div className="p-4 rounded-xl border border-info/35 bg-[#0e1419] space-y-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="font-semibold text-[#f5f2eb]">
+                      <div className="font-semibold text-text">
                         lua/calgary_core.lua v4.1 · parity/golden_cases.lua v{parityReport.version}
                       </div>
-                      <div className="text-[11px] font-mono-num text-[#9ab0be] mt-0.5">
+                      <div className="text-[11px] font-mono-num text-muted mt-0.5">
                         Chain: Base Sepolia ({ECONOMY.BASE_SEPOLIA_CHAIN_ID}) · Lumber: {ECONOMY.LOG_PAYOUT_SILVER} Silver/log · Restock: {ECONOMY.RESTOCK_TARGET_PCT}% / {ECONOMY.RESTOCK_EVERY_HOURS}h · Max Fee Cap: {ECONOMY.MAX_FEE_BPS} bps
                       </div>
                     </div>
@@ -1012,7 +1012,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   </div>
 
                   {parityReport.conflicts.length > 0 && (
-                    <div className="p-2.5 rounded-lg bg-[#2e2018] border border-[#e89b3c]/40 text-[11px] text-[#f5d29c] space-y-1">
+                    <div className="p-2.5 rounded-lg bg-[#2e2018] border border-brand/40 text-[11px] text-[#f5d29c] space-y-1">
                       <div className="font-semibold">Flagged Spec Drifts (Awaiting Sign-off — neither side modified):</div>
                       {parityReport.conflicts.map((c) => (
                         <div key={c} className="font-mono-num">• {c}</div>
@@ -1022,33 +1022,33 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
                     <div className="p-2.5 rounded-lg bg-white/5 border border-white/10 space-y-1">
-                      <div className="font-semibold text-[#f5f2eb]">JDM Behemoth 8 (Provisional Silver)</div>
-                      <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-mono-num text-[#c7d6e0]">
+                      <div className="font-semibold text-text">JDM Behemoth 8 (Provisional Silver)</div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-mono-num text-soft">
                         {JDM_BEHEMOTH_8.map((car) => (
                           <div key={car.model} className="flex justify-between">
                             <span className="truncate">{car.label}</span>
-                            <span className="text-[#f0b254]">{car.priceSilver.toLocaleString()}</span>
+                            <span className="text-gold">{car.priceSilver.toLocaleString()}</span>
                           </div>
                         ))}
                       </div>
-                      <div className="pt-1 border-t border-white/10 text-[#9ab0be]">
+                      <div className="pt-1 border-t border-white/10 text-muted">
                         Catalog JDM 6: {JDM_CATALOG_6.join(', ')}
                       </div>
                     </div>
 
                     <div className="p-2.5 rounded-lg bg-white/5 border border-white/10 space-y-1.5">
-                      <div className="font-semibold text-[#f5f2eb]">Wired v4.1 Weapons &amp; Vehicle Speeds</div>
-                      <div className="space-y-0.5 font-mono-num text-[#c7d6e0]">
+                      <div className="font-semibold text-text">Wired v4.1 Weapons &amp; Vehicle Speeds</div>
+                      <div className="space-y-0.5 font-mono-num text-soft">
                         {Object.values(WIRED_WEAPONS).map((w) => (
                           <div key={w.id}>
                             {w.name}: -{w.damage} ({w.ignoresTeflon ? 'ignores Teflon' : `-${w.teflonDamage} vs Teflon`}, mag {w.magSize})
                           </div>
                         ))}
                       </div>
-                      <div className="pt-1 border-t border-white/10 font-mono-num text-[#9ab0be]">
+                      <div className="pt-1 border-t border-white/10 font-mono-num text-muted">
                         Teflon: {TEFLON_PRICES.calgary_arms_bank} bank / {TEFLON_PRICES.underground_broker_cash} cash · Speeds (m/s): Compact {VEHICLE_SPEEDS_MS.Compact}, Sedan {VEHICLE_SPEEDS_MS.Sedan}, Sports {VEHICLE_SPEEDS_MS.Sports}, Super {VEHICLE_SPEEDS_MS.Super}, Semi {VEHICLE_SPEEDS_MS.Semi}, Plane {VEHICLE_SPEEDS_MS.Plane}
                       </div>
-                      <div className="text-[#9ab0be]">
+                      <div className="text-muted">
                         Shops: {STANDALONE_SHOPS.join(' · ')}
                       </div>
                     </div>
@@ -1058,13 +1058,13 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
               {/* Imported Tgood91/gat-rp-muse custom_content.lua Gatekeeper Registry Console */}
               {luaView === 'gatekeeper_lua' && (
-                <div className="p-4 rounded-xl border border-[#e89b3c]/35 bg-[#0e1419] space-y-3">
+                <div className="p-4 rounded-xl border border-brand/35 bg-[#0e1419] space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="text-xs font-semibold text-[#f5f2eb]">
+                      <div className="text-xs font-semibold text-text">
                         Tgood91/gat-rp-muse · resources/custom/custom_content.lua
                       </div>
-                      <div className="text-[11px] font-mono-num text-[#9ab0be] mt-0.5">
+                      <div className="text-[11px] font-mono-num text-muted mt-0.5">
                         {gatekeeperResult.vendors.length} Vendors · {gatekeeperResult.vehicles.length} Vehicles ·{' '}
                         {gatekeeperResult.armour.length} Armour · {gatekeeperResult.ammo.length} Ammo ·{' '}
                         {gatekeeperResult.firearms.length} Firearms
@@ -1077,7 +1077,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           setGatekeeperDraft(GAT_RP_MUSE_CUSTOM_CONTENT_LUA);
                           onSaveCustomContentLua(null);
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-medium text-[#d5dee4] flex items-center gap-1.5 cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-medium text-soft flex items-center gap-1.5 cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Reset Repo Script</span>
@@ -1085,7 +1085,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onSaveCustomContentLua(gatekeeperDraft)}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-lg bg-brand hover:bg-gold text-ink text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5" />
                         <span>Run Gatekeeper Lua</span>
@@ -1098,7 +1098,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       value={gatekeeperDraft}
                       onChange={(e) => setGatekeeperDraft(e.target.value)}
                       spellCheck={false}
-                      className="w-full h-56 p-3 rounded-lg bg-[#090d11] border border-white/12 text-xs font-mono-num text-[#d9e7f0] focus:outline-none focus:border-[#e89b3c] alpine-scroll leading-relaxed"
+                      className="w-full h-56 p-3 rounded-lg bg-[#090d11] border border-white/12 text-xs font-mono-num text-[#d9e7f0] focus:outline-none focus:border-brand alpine-scroll leading-relaxed"
                     />
                     <div className="h-56 p-3 rounded-lg bg-[#090d11] border border-white/12 overflow-y-auto alpine-scroll font-mono-num text-[11px] space-y-1">
                       <div className="text-[#9fb3c0] mb-1.5">Lua Gatekeeper Console Output</div>
@@ -1117,7 +1117,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
               {/* Optional Live marketplace.lua Code Editor Drawer */}
               {luaView === 'market_lua' && (
-                <div className="p-4 rounded-xl border border-[#e89b3c]/35 bg-[#0e1419] space-y-3">
+                <div className="p-4 rounded-xl border border-brand/35 bg-[#0e1419] space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-mono-num text-[#d8e2ea]">
                       marketplace.lua · {draftCheck.lineCount} lines · {draftCheck.items.length} parsed items
@@ -1126,7 +1126,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       <button
                         type="button"
                         onClick={handleResetLua}
-                        className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-medium text-[#d5dee4] flex items-center gap-1.5 cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-medium text-soft flex items-center gap-1.5 cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Reset Default</span>
@@ -1138,7 +1138,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                         className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
                           draftCheck.error
                             ? 'bg-white/8 text-white/35 cursor-not-allowed'
-                            : 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                            : 'bg-brand hover:bg-gold text-ink cursor-pointer'
                         }`}
                       >
                         <Play className="w-3.5 h-3.5" />
@@ -1155,7 +1155,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     value={luaDraft}
                     onChange={(e) => setLuaDraft(e.target.value)}
                     spellCheck={false}
-                    className="w-full h-56 p-3 rounded-lg bg-[#090d11] border border-white/12 text-xs font-mono-num text-[#d9e7f0] focus:outline-none focus:border-[#e89b3c] alpine-scroll leading-relaxed"
+                    className="w-full h-56 p-3 rounded-lg bg-[#090d11] border border-white/12 text-xs font-mono-num text-[#d9e7f0] focus:outline-none focus:border-brand alpine-scroll leading-relaxed"
                   />
                 </div>
               )}
@@ -1180,13 +1180,13 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 </div>
 
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#8ea2b0] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={marketSearch}
                     onChange={(e) => setMarketSearch(e.target.value)}
                     placeholder="Search item or district..."
-                    className="pl-8 pr-3 py-1.5 rounded-lg bg-[#0f151b] border border-white/12 text-xs text-white placeholder-[#7f93a1] focus:outline-none focus:border-[#e89b3c] w-52"
+                    className="pl-8 pr-3 py-1.5 rounded-lg bg-[#0f151b] border border-white/12 text-xs text-white placeholder-[#7f93a1] focus:outline-none focus:border-brand w-52"
                   />
                 </div>
               </div>
@@ -1207,33 +1207,33 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className="p-3.5 rounded-xl border border-white/10 bg-[#182128] flex flex-col justify-between"
+                      className="p-3.5 rounded-xl border border-white/10 bg-raised flex flex-col justify-between"
                     >
                       <div>
                         <div className="flex items-baseline justify-between gap-2">
-                          <h4 className="font-display text-sm font-bold text-[#f6f3ed] leading-snug">
+                          <h4 className="font-display text-sm font-bold text-text leading-snug">
                             {item.name}
                           </h4>
-                          <span className="text-[11px] font-mono-num text-[#e89b3c] shrink-0">
+                          <span className="text-[11px] font-mono-num text-brand shrink-0">
                             {item.rarity}
                           </span>
                         </div>
                         <div className="text-[11px] text-[#95a8b6] mt-0.5">
                           {item.category} · {item.districtTag} · Owned: {ownedQty}
                         </div>
-                        <p className="text-xs text-[#b5c2cb] mt-2 leading-relaxed">{item.description}</p>
+                        <p className="text-xs text-soft mt-2 leading-relaxed">{item.description}</p>
                       </div>
 
                       <div className="mt-3 pt-2.5 border-t border-white/8">
                         <div className="flex items-center justify-between text-xs font-mono-num mb-2">
-                          <span className="text-[#f0b254] font-bold">Buy {buyPrice.toLocaleString()} Silver</span>
+                          <span className="text-gold font-bold">Buy {buyPrice.toLocaleString()} Silver</span>
                           <span
                             className={
                               trendPct <= -5
                                 ? 'text-[#5cc28e]'
                                 : trendPct >= 8
                                   ? 'text-[#f08b54]'
-                                  : 'text-[#9eb1be]'
+                                  : 'text-muted'
                             }
                           >
                             {trendPct > 0 ? `+${trendPct}%` : `${trendPct}%`} Local
@@ -1246,7 +1246,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                             onClick={() => onBuyLuaItem(item, buyPrice)}
                             className={`flex-1 py-1.5 rounded-md text-xs font-semibold transition-colors ${
                               canBuy
-                                ? 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                                ? 'bg-brand hover:bg-gold text-ink cursor-pointer'
                                 : 'bg-white/6 text-white/30 cursor-not-allowed'
                             }`}
                           >

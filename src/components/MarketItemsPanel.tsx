@@ -11,7 +11,7 @@ interface Props {
   onDrive: (id: VehicleId) => void;
   onEquip: (id: OnFootWeaponId) => void;
 }
-const primary = 'px-3.5 py-2 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] disabled:opacity-50 text-xs font-semibold text-[#11171c] cursor-pointer disabled:cursor-default';
+const primary = 'px-3.5 py-2 rounded-lg bg-brand hover:bg-gold disabled:opacity-50 text-xs font-semibold text-ink cursor-pointer disabled:cursor-default';
 const quiet = 'px-3.5 py-2 rounded-lg bg-white/8 hover:bg-white/14 disabled:opacity-50 text-xs font-semibold text-[#e6edf2] cursor-pointer disabled:cursor-default';
 
 /** Items the player's wallet bought on the marketplace, ready to use in the game. */
@@ -47,8 +47,8 @@ export function MarketItemsPanel({ save, onLink, onDrive, onEquip }: Props) {
     <section aria-label="Your marketplace items" className="mb-4 p-4 rounded-xl border border-[#4fa3d1]/40 bg-[#16222b]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="font-display text-base font-bold text-[#f6f3ed]">Your marketplace items</h3>
-          <p className="text-xs text-[#b5c2cb] mt-1">
+          <h3 className="font-display text-base font-bold text-text">Your marketplace items</h3>
+          <p className="text-xs text-soft mt-1">
             {wallet ? <>Wallet <span className="font-mono-num">{wallet.slice(0, 6)}…{wallet.slice(-4)}</span> · Base Sepolia testnet</> : 'Bought something with test USDC? Log in with the same wallet to use it here.'}
           </p>
         </div>
@@ -59,7 +59,7 @@ export function MarketItemsPanel({ save, onLink, onDrive, onEquip }: Props) {
         </div>
       </div>
       <p role="status" className={note ? `mt-2 text-xs ${note.bad ? 'text-[#ff9b8a]' : 'text-[#9fd3ea]'}` : 'hidden'}>{note?.text}</p>
-      {wallet && !items.length && !note && <p className="mt-2 text-xs text-[#b5c2cb]">No items yet.</p>}
+      {wallet && !items.length && !note && <p className="mt-2 text-xs text-soft">No items yet.</p>}
       {items.length > 0 && (
         <ul className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
           {items.map(([item, count]) => {
@@ -69,8 +69,8 @@ export function MarketItemsPanel({ save, onLink, onDrive, onEquip }: Props) {
             return (
               <li key={item} className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-white/5">
                 <div className="min-w-0 text-xs">
-                  <div className="font-semibold text-[#f6f3ed]">{weapon ? getOnFootWeaponSpec(weapon).name : marketItemName(item)}{count > 1 && ` × ${count}`}</div>
-                  <div className="text-[#9cb0be]">{car ? car.classLabel : weapon ? getOnFootWeaponSpec(weapon).category : 'Safe in your account. Reloads are already free here.'}</div>
+                  <div className="font-semibold text-text">{weapon ? getOnFootWeaponSpec(weapon).name : marketItemName(item)}{count > 1 && ` × ${count}`}</div>
+                  <div className="text-muted">{car ? car.classLabel : weapon ? getOnFootWeaponSpec(weapon).category : 'Safe in your account. Reloads are already free here.'}</div>
                 </div>
                 {(car || weapon) && (
                   <button type="button" disabled={active} onClick={() => (car ? onDrive(car.id) : onEquip(weapon!))} className={active ? quiet : primary}>

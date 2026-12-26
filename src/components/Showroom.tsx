@@ -139,7 +139,7 @@ export function Showroom({ set, save }: { set: ShowroomSet; save: SaveData }) {
             aria-pressed={item.id === id}
             onClick={() => setPicked((p) => ({ ...p, [set]: item.id }))}
             className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
-              item.id === id ? 'bg-[#e89b3c] text-[#11171c] font-semibold' : 'bg-white/8 hover:bg-white/14 text-[#e4ecf2]'
+              item.id === id ? 'bg-brand text-ink font-semibold' : 'bg-white/8 hover:bg-white/14 text-[#e4ecf2]'
             }`}
           >
             {item.name}

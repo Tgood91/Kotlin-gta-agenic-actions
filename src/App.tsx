@@ -4,6 +4,7 @@ import { ControlsGuide } from './components/ControlsGuide';
 import { GarageModal } from './components/GarageModal';
 import { Hud } from './components/Hud';
 import { MobileControls } from './components/MobileControls';
+import { MobileHud } from './components/MobileHud';
 import { PauseModal } from './components/PauseModal';
 import { PhotoModeOverlay } from './components/PhotoModeOverlay';
 import { TitleScreen } from './components/TitleScreen';
@@ -250,6 +251,10 @@ export default function App() {
     engineRef.current?.setVirtualMoveVector(x, y);
   }, []);
 
+  const handleVirtualLook = useCallback((x: number, y: number) => {
+    engineRef.current?.setVirtualLook(x, y);
+  }, []);
+
   const handleVirtualFire = useCallback((active: boolean) => {
     engineRef.current?.setVirtualFire(active);
   }, []);
@@ -342,6 +347,7 @@ export default function App() {
     };
   }, []);
 
+  const HudLayout = touchControlsEnabled ? MobileHud : Hud;
   const mapGeo = engineRef.current?.getMapRoadsAndRiver();
 
   // Only apply CSS color filter preview when running software WebGL (GPU browsers use live GLSL shader)
@@ -353,7 +359,7 @@ export default function App() {
   })();
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#11171c]">
+    <div className="relative w-full h-dvh overflow-hidden bg-ink">
       {/* Isolated WebGL Viewport Container */}
       <div
         ref={canvasHostRef}
@@ -367,7 +373,7 @@ export default function App() {
       {/* Active Playing Phone-First HUD (automatically hidden inside Photo Mode) */}
       {mode === 'playing' && modal !== 'photo' && hud && mapGeo && (
         <>
-          <Hud
+          <HudLayout
             hud={hud}
             roads2D={mapGeo.roads2D}
             riverBands={mapGeo.riverBands}
@@ -394,8 +400,10 @@ export default function App() {
               isOnFoot={hud.isOnFoot}
               isReloading={hud.isReloading}
               canReload={hud.onFootAmmo < hud.onFootMagSize}
+              nitro={Math.round(hud.nitro)}
               onDriveInput={handleVirtualDriveInput}
               onMoveVector={handleVirtualMoveVector}
+              onLook={handleVirtualLook}
               onFire={handleVirtualFire}
               onSprint={handleVirtualSprint}
               onDodge={handleVirtualDodge}

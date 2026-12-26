@@ -18,7 +18,7 @@ const VIEWS: { id: View; label: string; count: number }[] = [
 const PART_ICONS: Record<AftermarketPartId, typeof Wind> = {
   sport_intake: Wind, nitro_injector: Flame, competition_tires: CircleDot, rollcage_plate: Shield, turret_brace: Crosshair, turret_coolant: Snowflake,
 };
-const buy = 'px-4 py-2 rounded-lg text-xs font-semibold bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer disabled:bg-white/8 disabled:text-[#9cb0be] disabled:cursor-default';
+const buy = 'px-4 py-2 rounded-lg text-xs font-semibold bg-brand hover:bg-gold text-ink cursor-pointer disabled:bg-white/8 disabled:text-muted disabled:cursor-default';
 const num = (n: number) => n.toLocaleString('en-CA');
 type Spec = [label: string, value: string | false | undefined];
 
@@ -27,16 +27,16 @@ function Card({ picture, title, subtitle, specs = [], chipsLabel, chips = [], ch
 }) {
   const shown = specs.filter((s): s is [string, string] => Boolean(s[1]));
   return (
-    <li className="rounded-xl border border-white/10 bg-[#182128] overflow-hidden flex flex-col">
+    <li className="rounded-xl border border-white/10 bg-raised overflow-hidden flex flex-col">
       {picture}
       <div className="p-4 flex-1 flex flex-col">
-        <h4 className="font-display text-base font-bold text-[#f6f3ed]">{title}</h4>
-        {subtitle && <p className="text-xs text-[#b5c2cb] mt-1 leading-relaxed">{subtitle}</p>}
+        <h4 className="font-display text-base font-bold text-text">{title}</h4>
+        {subtitle && <p className="text-xs text-soft mt-1 leading-relaxed">{subtitle}</p>}
         {shown.length > 0 && (
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
             {shown.map(([label, value]) => (
               <div key={label} className="min-w-0">
-                <dt className="text-[#9cb0be]">{label}</dt>
+                <dt className="text-muted">{label}</dt>
                 <dd className="text-[#e6edf2] font-mono-num break-words">{value}</dd>
               </div>
             ))}
@@ -44,7 +44,7 @@ function Card({ picture, title, subtitle, specs = [], chipsLabel, chips = [], ch
         )}
         {chips.length > 0 && (
           <div className="mt-3 text-xs">
-            <div className="text-[#9cb0be]">{chipsLabel}</div>
+            <div className="text-muted">{chipsLabel}</div>
             <div className="text-[#e6edf2] mt-0.5 leading-relaxed">{chips.join(' · ')}</div>
           </div>
         )}
@@ -57,7 +57,7 @@ const Photo = ({ name, alt }: { name?: string; alt: string }) => {
   const src = aftermarketImage(name);
   return src
     ? <img src={src} alt={alt} loading="lazy" className="w-full h-44 object-cover bg-[#0f151a]" />
-    : <div className="h-44 grid place-items-center bg-[#0f151a] text-xs text-[#9cb0be]">No photo yet</div>;
+    : <div className="h-44 grid place-items-center bg-[#0f151a] text-xs text-muted">No photo yet</div>;
 };
 
 export function PartCard({ part, save, onBuy }: { part: AftermarketPartSpec; save: SaveData; onBuy: (id: AftermarketPartId) => void }) {
@@ -67,9 +67,9 @@ export function PartCard({ part, save, onBuy }: { part: AftermarketPartSpec; sav
   const short = part.price - save.cash;
   const Icon = PART_ICONS[part.id];
   return (
-    <Card picture={<div className="h-20 grid place-items-center bg-[#0f151a]"><Icon aria-hidden className="w-9 h-9 text-[#e89b3c]" strokeWidth={1.5} /></div>}
+    <Card picture={<div className="h-20 grid place-items-center bg-[#0f151a]"><Icon aria-hidden className="w-9 h-9 text-brand" strokeWidth={1.5} /></div>}
       title={part.name} subtitle={part.description} specs={[['Effect', part.bonusLabel]]}>
-      <span className="text-sm font-mono-num text-[#f6f3ed]">{num(part.price)} Silver</span>
+      <span className="text-sm font-mono-num text-text">{num(part.price)} Silver</span>
       <button type="button" disabled={fitted || maxed || short > 0} onClick={() => onBuy(part.id)} className={buy}>
         {fitted ? 'Fitted' : maxed ? 'Maxed' : short > 0 ? `Need ${num(short)} more` : 'Buy and fit'}
       </button>
@@ -88,7 +88,7 @@ function EngineCard({ e }: { e: AftermarketEngine }) {
         ['Induction', aspirationName(e.aspiration)],
         ['Head', e.head],
       ].map(([a, b]) => [a, b || undefined] as Spec)}>
-      <span className="text-xs text-[#b5c2cb]">Not for sale yet</span>
+      <span className="text-xs text-soft">Not for sale yet</span>
     </Card>
   );
 }
@@ -109,10 +109,10 @@ function CarCard({ car, save, onDrive }: { car: AftermarketCar; save: SaveData; 
       ];
   return (
     <Card picture={<Photo name={car.id} alt={`${car.name}, side and front`} />} title={car.name} specs={specs} chipsLabel="Custom build" chips={custom}>
-      {!shop ? <span className="text-xs text-[#b5c2cb]">Not for sale yet</span> : owned ? (
-        <><span className="text-xs text-[#b5c2cb]">You own this</span><button type="button" disabled={Boolean(driving)} onClick={() => onDrive(shop)} className={buy}>{driving ? 'Driving' : 'Drive'}</button></>
+      {!shop ? <span className="text-xs text-soft">Not for sale yet</span> : owned ? (
+        <><span className="text-xs text-soft">You own this</span><button type="button" disabled={Boolean(driving)} onClick={() => onDrive(shop)} className={buy}>{driving ? 'Driving' : 'Drive'}</button></>
       ) : (
-        <><span className="text-xs text-[#b5c2cb]">Sold in the testnet shop</span><a href={`${MARKET_URL}/testnet`} target="_blank" rel="noreferrer" className={buy}>Open shop</a></>
+        <><span className="text-xs text-soft">Sold in the testnet shop</span><a href={`${MARKET_URL}/testnet`} target="_blank" rel="noreferrer" className={buy}>Open shop</a></>
       )}
     </Card>
   );
@@ -134,23 +134,23 @@ export function AftermarketMarket({ save, onBuy, onDrive }: { save: SaveData; on
       <div className="flex flex-wrap items-center gap-2">
         {VIEWS.map((v) => (
           <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => setView(v.id)}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${view === v.id ? 'bg-[#e89b3c] text-[#11171c]' : 'bg-white/6 text-[#d3dee6] hover:bg-white/12'}`}>
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${view === v.id ? 'bg-brand text-ink' : 'bg-white/6 text-[#d3dee6] hover:bg-white/12'}`}>
             {v.label} ({v.count})
           </button>
         ))}
         <label className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/6 text-xs text-[#d3dee6] flex-1 min-w-[10rem]">
           <Search aria-hidden className="w-3.5 h-3.5 shrink-0" />
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="Search the marketplace" aria-label="Search the marketplace"
-            className="bg-transparent outline-none w-full placeholder:text-[#9cb0be]" />
+            className="bg-transparent outline-none w-full placeholder:text-muted" />
         </label>
       </div>
       {view === 'parts' && (
-        <p className="text-xs text-[#b5c2cb]">Parts are fitted to the <span className="text-[#f6f3ed] font-semibold">{getVehicleSpec(save.equippedVehicle).name}</span> you are driving, and stay on it. You have {num(save.cash)} Silver.</p>
+        <p className="text-xs text-soft">Parts are fitted to the <span className="text-text font-semibold">{getVehicleSpec(save.equippedVehicle).name}</span> you are driving, and stay on it. You have {num(save.cash)} Silver.</p>
       )}
       {view === 'cars' && <Showroom set="aftermarket" save={save} />}
-      {cards.length ? <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">{cards}</ul> : <p className="py-10 text-center text-sm text-[#b5c2cb]">Nothing here matches “{search.trim()}”.</p>}
+      {cards.length ? <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">{cards}</ul> : <p className="py-10 text-center text-sm text-soft">Nothing here matches “{search.trim()}”.</p>}
       {view === 'engines' && (
-        <p className="text-[11px] text-[#9cb0be] leading-relaxed">
+        <p className="text-[11px] text-muted leading-relaxed">
           Specs: Wikipedia, “Nissan RB engine”. Photos:{' '}
           {PHOTO_CREDITS.map((c, i) => (
             <React.Fragment key={c.name}>{i > 0 && '; '}<a className="underline" href={c.source} target="_blank" rel="noreferrer">{c.name}</a> by {c.by} ({c.licenceUrl ? <a className="underline" href={c.licenceUrl} target="_blank" rel="noreferrer">{c.licence}</a> : c.licence})</React.Fragment>

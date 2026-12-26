@@ -56,8 +56,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         style={{ backgroundColor: '#131a20' }}
       >
         <div>
-          <h2 className="font-display text-2xl font-bold text-[#f6f3ed]">Paused</h2>
-          <p className="text-xs text-[#9cb0be] mt-1 font-mono-num">
+          <h2 className="font-display text-2xl font-bold text-text">Paused</h2>
+          <p className="text-xs text-muted mt-1 font-mono-num">
             {save.cash.toLocaleString()} Silver · Best Drift {save.bestDriftCombo.toLocaleString()} · Jobs {save.jobsCompleted} · Ops {save.opsCompleted}
           </p>
         </div>
@@ -66,14 +66,14 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           <button
             type="button"
             onClick={onResume}
-            className="w-full py-2.5 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] font-display font-bold text-sm cursor-pointer transition-colors"
+            className="w-full py-2.5 rounded-lg bg-brand hover:bg-gold text-ink font-display font-bold text-sm cursor-pointer transition-colors"
           >
             Resume Game
           </button>
           <button
             type="button"
             onClick={onOpenControls}
-            className="w-full py-2.5 rounded-lg bg-white/12 hover:bg-white/20 text-[#f6f3ed] font-semibold text-sm cursor-pointer transition-colors"
+            className="w-full py-2.5 rounded-lg bg-white/12 hover:bg-white/20 text-text font-semibold text-sm cursor-pointer transition-colors"
           >
             Controls
           </button>
@@ -83,17 +83,17 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <button
               type="button"
               onClick={handleExportSave}
-              className="py-2 px-3 rounded-lg bg-white/8 hover:bg-white/14 text-[#d5dee4] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="py-2 px-3 rounded-lg bg-white/8 hover:bg-white/14 text-soft text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
-              <Download className="w-3.5 h-3.5 text-[#7cc6e8]" />
+              <Download className="w-3.5 h-3.5 text-info" />
               <span>Export Save</span>
             </button>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="py-2 px-3 rounded-lg bg-white/8 hover:bg-white/14 text-[#d5dee4] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="py-2 px-3 rounded-lg bg-white/8 hover:bg-white/14 text-soft text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
-              <Upload className="w-3.5 h-3.5 text-[#e89b3c]" />
+              <Upload className="w-3.5 h-3.5 text-brand" />
               <span>Import Save</span>
             </button>
             <input
@@ -106,7 +106,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </div>
 
           {importStatus && (
-            <div className="text-[11px] text-center text-[#9cb0be] font-mono-num">
+            <div className="text-[11px] text-center text-muted font-mono-num">
               {importStatus}
             </div>
           )}
@@ -135,7 +135,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmReset(false)}
-                className="flex-1 py-2 rounded-lg bg-white/10 hover:bg-white/16 text-[#d5dee4] text-xs font-medium cursor-pointer"
+                className="flex-1 py-2 rounded-lg bg-white/10 hover:bg-white/16 text-soft text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
