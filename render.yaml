@@ -10,6 +10,9 @@ services:
         value: 1.4.5
       - key: SKIP_INSTALL_DEPS
         value: "true"
+      # Turns on email login. A public Coinbase project id, not a secret: it ships in the built page.
+      - key: VITE_CDP_PROJECT_ID
+        value: aad16391-0f34-4e02-9f4d-80877c40df43
     headers:
       # Only these file names change with their contents.
       - path: /assets/*.js
