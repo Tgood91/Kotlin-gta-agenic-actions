@@ -1,0 +1,7 @@
+{
+  "generator": "Airogel Game Editor assets_generate_bitmap (version 1). These PNGs are its 256 px previews; the tiles are seamless.",
+  "gravel-road-surface": {"width": 512, "height": 512, "seed": 4107, "seamless": true, "background": "#8a7b63", "layers": [{"kind": "perlin", "cell_size": 128, "color": "#a3927a", "color2": "#6e604c"}, {"kind": "perlin", "cell_size": 32, "color": "#b4a58a", "color2": "#75685a", "opacity": 0.45}, {"kind": "worley", "cell_size": 16, "color": "#cbbda3", "color2": "#5a4f40", "opacity": 0.4}, {"kind": "worley", "cell_size": 8, "color": "#ffffff", "color2": "#a89f90", "opacity": 0.55, "blend": "multiply"}, {"kind": "perlin", "cell_size": 4, "color": "#ffffff", "color2": "#c4baa8", "opacity": 0.5, "blend": "multiply"}]},
+  "highway-asphalt-surface": {"width": 512, "height": 512, "seed": 2211, "seamless": true, "background": "#4b4f54", "layers": [{"kind": "perlin", "cell_size": 128, "color": "#585c61", "color2": "#3f4247"}, {"kind": "perlin", "cell_size": 32, "color": "#5f6368", "color2": "#43464b", "opacity": 0.4}, {"kind": "worley", "cell_size": 4, "color": "#777b80", "color2": "#33363a", "opacity": 0.35}, {"kind": "perlin", "cell_size": 4, "color": "#ffffff", "color2": "#bdbdbd", "opacity": 0.45, "blend": "multiply"}]},
+  "gravel-road-wear": {"width": 512, "height": 16, "note": "grass edges, tyre ruts, a lighter crown", "layers": "rectangles across the road"},
+  "highway-markings": {"width": 1024, "height": 16, "note": "shoulders, white edge lines, tyre wear", "layers": "rectangles across the road"}
+}
