@@ -15,7 +15,7 @@ import rawRoute from './canmoreRoute.json?raw';
  */
 const TILE = 760; // one mountain from the height map
 const ROAD = 7; // half the road's width
-const WIDE = 700; // how far either side of the road you can drive
+const WIDE = 2800; // how far either side of the road you can drive: up to the ridge tops
 const BAND = 3200; // how far either side of the road the land is drawn
 const BLOCK = 2000; // far land is drawn in blocks this big, near land in quarters of quarters
 const SUB = BLOCK / 4;
@@ -99,6 +99,8 @@ export interface MountainPass {
   clamp(x: number, z: number, r: number): [number, number];
   /** Loads the land around the player, a little each frame. */
   update(x: number, z: number): void;
+  /** The made-up side roads: name, length and how far each climbs. */
+  sideRoads: Array<{ name: string; length: number; climb: number }>;
   /** Where the town garage stands, and the point in front of it. */
   garage: CityVendorSpot;
 }
@@ -119,6 +121,54 @@ const repeat = (t: THREE.Texture) => {
   c.needsUpdate = true;
   return c;
 };
+
+// ---- Made-up side roads off the highway: control points in metres along it, and metres to its left ----
+const SIDE = 4; // half the width of a side road
+const SIDE_BAND = 11; // how far from a side road's centre you can drive
+const SIDE_ROADS: Array<{ name: string; loop: boolean; points: Array<[number, number]> }> = [
+  // A gravel loop out into the foothills and back
+  { name: 'foothills', loop: true, points: [[3200, -7.5], [3500, -260], [4400, -760], [5800, -980], [7100, -720], [7750, -260], [8000, -7.5]] },
+  // A logging road into the forest, ending in a clearing
+  { name: 'logging', loop: false, points: [[14200, 7.5], [14420, 240], [14150, 600], [14650, 980], [15250, 1180]] },
+  // Switchbacks up the valley wall to a lookout
+  { name: 'lookout', loop: false, points: [[19800, -7.5], [19860, -140], [19450, -250], [20150, -370], [19450, -490], [20100, -610], [19800, -700]] },
+];
+
+/** Each side road as points every 6 m along a smooth curve through its control points. */
+function sideRoadPaths(route: ReturnType<typeof routeFor>) {
+  return SIDE_ROADS.map((road) => {
+    const c = road.points.map(([s, off]) => route.along(s, off)).map((p) => [p.x, p.z] as [number, number]);
+    // Catmull-Rom through the control points, finely, then even 6 m steps
+    const fine: Array<[number, number]> = [];
+    for (let i = 0; i < c.length - 1; i++) {
+      const [p0, p1, p2, p3] = [c[Math.max(0, i - 1)], c[i], c[i + 1], c[Math.min(c.length - 1, i + 2)]];
+      for (let k = 0; k < 40; k++) {
+        const t = k / 40;
+        const [t2, t3] = [t * t, t * t * t];
+        const f = (a: number, b: number, d: number, e: number) => 0.5 * (2 * b + (-a + d) * t + (2 * a - 5 * b + 4 * d - e) * t2 + (-a + 3 * b - 3 * d + e) * t3);
+        fine.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+      }
+    }
+    fine.push(c[c.length - 1]);
+    const pts: Array<[number, number]> = [fine[0]];
+    let carry = 0;
+    for (let i = 1; i < fine.length; i++) {
+      const [a, b] = [fine[i - 1], fine[i]];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      let u = 6 - carry;
+      while (u <= l) {
+        pts.push([a[0] + ((b[0] - a[0]) * u) / l, a[1] + ((b[1] - a[1]) * u) / l]);
+        u += 6;
+      }
+      carry = l - (u - 6);
+    }
+    // End on the last control point, without a sliver of a step before it
+    const last = c[c.length - 1];
+    if (Math.hypot(last[0] - pts[pts.length - 1][0], last[1] - pts[pts.length - 1][1]) < 3) pts.pop();
+    pts.push(last);
+    return { ...road, pts };
+  });
+}
 
 /** A vendor at s metres along the road, `off` metres to its left, facing the road. */
 function spot(route: ReturnType<typeof routeFor>, kind: CityVendorSpot['kind'], s: number, off: number, extra: Partial<CityVendorSpot> = {}): CityVendorSpot {
@@ -158,6 +208,20 @@ export function mountainVendorSpots(edgeX: number, gapZ: number): CityVendorSpot
       courseTitle: 'Summit Sprint',
       courseRate: [300, 0.05, 26],
     }),
+    (() => {
+      const climb = sideRoadPaths(route).find((r) => r.name === 'lookout')!.pts;
+      return spot(route, 'race', 19740, -22, {
+        name: 'Lookout Hill Climb',
+        pitch: 'Up the switchbacks to the lookout. Hairpins all the way.',
+        offer: { title: 'Run the hill climb', about: 'Five checkpoints up the switchback road to the lookout. No need to stop.' },
+        course: [0.2, 0.4, 0.6, 0.8, 1].map((f, i) => {
+          const [x, z] = climb[Math.round(f * (climb.length - 1))];
+          return { label: i < 4 ? `Checkpoint ${i + 1} of 5` : 'Finish at the lookout', x, z, done: i < 4 ? `Checkpoint ${i + 1} of 5` : 'Top of the climb!', rolling: true };
+        }),
+        courseTitle: 'Lookout Hill Climb',
+        courseRate: [300, 0.08, 12],
+      });
+    })(),
     jerky,
     griddle,
     shaft,
@@ -170,7 +234,7 @@ export function createMountainPass(edgeX: number, gapZ: number, layers: GroundLa
   const route = routeFor(edgeX, gapZ);
   const { atX, endX, endZ, frontX } = route;
 
-  const groundAt = (x: number, z: number): number => {
+  const natural = (x: number, z: number): number => {
     if (x >= edgeX) return 0;
     const a = atX(x);
     const yr = a.y;
@@ -185,6 +249,59 @@ export function createMountainPass(edgeX: number, gapZ: number, layers: GroundLa
     // A ridge along the far edge, so the land is closed in
     const ridge = (170 + 560 * rockies) * smooth(BAND - 1500, BAND - 250, side);
     return yr + keep * (hills * (1 - 0.5 * rockies) + peaks + ridge);
+  };
+
+  // ---- Side roads: heights follow the land, smoothed and kept under 11%, joining the highway level ----
+  const segs: number[] = []; // ax, az, ay, bx, bz, by for every 6 m piece
+  const roads = sideRoadPaths(route).map((road) => {
+    const n = road.pts.length;
+    let h = road.pts.map(([x, z]) => natural(x, z));
+    h = h.map((_, i) => {
+      let [sum, w] = [0, 0];
+      for (let j = Math.max(0, i - 12); j <= Math.min(n - 1, i + 12); j++) [sum, w] = [sum + h[j], w + 1];
+      return sum / w;
+    });
+    const join = (i: number) => atX(road.pts[i][0]).y;
+    for (let i = 0; i < Math.min(n, 12); i++) h[i] = join(0) + (h[i] - join(0)) * smooth(0, 11, i);
+    if (road.loop) for (let i = n - 12; i < n; i++) h[i] = join(n - 1) + (h[i] - join(n - 1)) * smooth(n - 1, n - 12, i);
+    const G = 0.11 * 6;
+    for (let i = 1; i < n; i++) h[i] = Math.max(h[i - 1] - G, Math.min(h[i - 1] + G, h[i]));
+    if (road.loop) for (let i = n - 2; i >= 0; i--) h[i] = Math.max(h[i + 1] - G, Math.min(h[i + 1] + G, h[i]));
+    for (let i = 1; i < n; i++) segs.push(road.pts[i - 1][0], road.pts[i - 1][1], h[i - 1], road.pts[i][0], road.pts[i][1], h[i]);
+    return { ...road, h };
+  });
+  const CELL = 64;
+  const cellKey = (ix: number, iz: number) => (ix + 50000) * 100000 + iz + 50000;
+  const cells = new Map<number, number[]>();
+  for (let k = 0; k < segs.length; k += 6) {
+    const [x0, x1] = [Math.min(segs[k], segs[k + 3]) - 60, Math.max(segs[k], segs[k + 3]) + 60];
+    const [z0, z1] = [Math.min(segs[k + 1], segs[k + 4]) - 60, Math.max(segs[k + 1], segs[k + 4]) + 60];
+    for (let ix = Math.floor(x0 / CELL); ix <= Math.floor(x1 / CELL); ix++)
+      for (let iz = Math.floor(z0 / CELL); iz <= Math.floor(z1 / CELL); iz++) {
+        const list = cells.get(cellKey(ix, iz));
+        if (list) list.push(k);
+        else cells.set(cellKey(ix, iz), [k]);
+      }
+  }
+  const near = { d: 0, y: 0, x: 0, z: 0 };
+  /** The nearest point on a side road, if one is within 60 m. */
+  const nearSide = (x: number, z: number): typeof near | null => {
+    const list = cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (!list) return null;
+    near.d = Infinity;
+    for (const k of list) {
+      const [ax, az, dx, dz] = [segs[k], segs[k + 1], segs[k + 3] - segs[k], segs[k + 4] - segs[k + 1]];
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const [px, pz] = [ax + dx * t, az + dz * t];
+      const d = Math.hypot(x - px, z - pz);
+      if (d < near.d) [near.d, near.x, near.z, near.y] = [d, px, pz, segs[k + 2] + (segs[k + 5] - segs[k + 2]) * t];
+    }
+    return near.d < 60 ? near : null;
+  };
+  const groundAt = (x: number, z: number): number => {
+    const h = natural(x, z);
+    const n = nearSide(x, z);
+    return n ? h + (n.y - h) * (1 - smooth(SIDE + 3, SIDE + 45, n.d)) : h;
   };
 
   const group = new THREE.Group();
@@ -282,7 +399,9 @@ mapN = normalize( vec3( mapN.xy + fineN.xy * ( 0.3 + 0.7 * nearby ), mapN.z * fi
         const gz = (h[c + w] - h[c - w]) / (2 * cell);
         const l = Math.hypot(gx, 1, gz);
         const yr = atX(x).y;
-        const y = route.side(x, z) < level ? Math.min(h[c], yr) : h[c];
+        let y = route.side(x, z) < level ? Math.min(h[c], yr) : h[c];
+        const sr = nearSide(x, z);
+        if (sr && sr.d < SIDE + 3 + cell * 1.5) y = Math.min(y, sr.y);
         put(j * rows + i, x, y, z, -gx / l, 1 / l, -gz / l, yr);
       }
     const index: number[] = [];
@@ -373,7 +492,7 @@ mapN = normalize( vec3( mapN.xy + fineN.xy * ( 0.3 + 0.7 * nearby ), mapN.z * fi
         const [tx, tz] = [x + (hash(x, z) - 0.5) * 50, z + (hash(z, x) - 0.5) * 50];
         if (tx >= edgeX - 40) continue;
         const side = route.side(tx, tz);
-        if (side < 26 || side > 1100 || Math.hypot(tx - endX, tz - endZ) < 170) continue;
+        if (side < 26 || side > 1100 || Math.hypot(tx - endX, tz - endZ) < 170 || (nearSide(tx, tz)?.d ?? 99) < 14) continue;
         const d = edgeX - tx;
         if (hash(tx * 0.7, tz * 1.3) > 0.08 + 0.42 * smooth(2500, 14000, d)) continue;
         const y = groundAt(tx, tz);
@@ -448,7 +567,7 @@ mapN = normalize( vec3( mapN.xy + fineN.xy * ( 0.3 + 0.7 * nearby ), mapN.z * fi
   };
 
   // ---- The road, with a dashed centre line, in pieces so far ones are culled ----
-  const asphalt = pbr('asphalt', 1, { vertexColors: false, color: 0x5f6368, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  const asphalt = pbr('highway', 1, { vertexColors: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   const paint = new THREE.MeshStandardMaterial({ color: 0xe8c547, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
   const PIECE = 1200;
   for (let s0 = -10; s0 < ROAD_LENGTH; s0 += PIECE) {
@@ -495,6 +614,34 @@ mapN = normalize( vec3( mapN.xy + fineN.xy * ( 0.3 + 0.7 * nearby ), mapN.z * fi
     group.add(piece, new THREE.Mesh(lines, paint));
   }
 
+  // Side roads: gravel with grassy edges and tyre ruts, no centre line
+  const gravel = pbr('gravel-road', 1, { vertexColors: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  for (const road of roads) {
+    const strip: number[] = [];
+    const uvs: number[] = [];
+    const index: number[] = [];
+    road.pts.forEach(([x, z], k) => {
+      const [a, b] = [road.pts[Math.max(0, k - 1)], road.pts[Math.min(road.pts.length - 1, k + 1)]];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const [lx, lz] = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]; // left of the heading
+      for (const sign of [1, -1]) {
+        const [vx, vz] = [x + lx * SIDE * sign, z + lz * SIDE * sign];
+        strip.push(vx, groundAt(vx, vz) + 0.1, vz);
+      }
+      uvs.push(0, (k * 6) / 16, 1, (k * 6) / 16);
+      if (k) index.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k - 1, 2 * k + 1, 2 * k);
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(strip, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, gravel);
+    mesh.receiveShadow = true;
+    mesh.name = `side-road-${road.name}`;
+    group.add(mesh);
+  }
+
   // The town garage stands where the road ends, its door facing back down the road
   const [bay, door] = [route.along(ROAD_LENGTH + 75), route.along(ROAD_LENGTH + 66)];
   return {
@@ -505,8 +652,17 @@ mapN = normalize( vec3( mapN.xy + fineN.xy * ( 0.3 + 0.7 * nearby ), mapN.z * fi
       const cx = Math.max(endX - 300 + r, x);
       const a = atX(cx);
       const reach = (WIDE - r) * Math.hypot(1, a.m);
-      return [cx, Math.max(a.z - reach, Math.min(a.z + reach, z))];
+      const inCorridor: [number, number] = [cx, Math.max(a.z - reach, Math.min(a.z + reach, z))];
+      if (inCorridor[0] === x && inCorridor[1] === z) return inCorridor;
+      // Out on a side road you can go as far as it goes, and a little either side of it
+      const n = nearSide(x, z);
+      if (!n) return inCorridor;
+      if (n.d <= SIDE_BAND - r) return [x, z];
+      const k = (SIDE_BAND - r) / n.d;
+      const onRoad: [number, number] = [n.x + (x - n.x) * k, n.z + (z - n.z) * k];
+      return Math.hypot(onRoad[0] - x, onRoad[1] - z) < Math.hypot(inCorridor[0] - x, inCorridor[1] - z) ? onRoad : inCorridor;
     },
+    sideRoads: roads.map((r) => ({ name: r.name, length: (r.pts.length - 1) * 6, climb: Math.max(...r.h) - r.h[0] })),
     update,
     garage: { kind: 'garage', x: bay.x, z: bay.z, stop: [door.x, door.z], face: bay.face + Math.PI },
   };

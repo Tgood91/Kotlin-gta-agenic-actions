@@ -4,9 +4,10 @@ import { getCity } from '../game/downtown';
 import { GitHubSyncReport } from '../game/githubSync';
 import { MapLandmark, RoadSegment2D } from '../game/maps';
 import { getOnFootWeaponSpec } from '../game/onFootWeapons';
-import { GarageTab, HudSnapshot } from '../game/types';
+import { GarageTab, HudSnapshot, MapId } from '../game/types';
 import { MiniMap } from './MiniMap';
 import { PhoneMenu } from './PhoneMenu';
+import { SpawnMenu, SpawnPlace } from './SpawnMenu';
 
 export interface HudProps {
   hud: HudSnapshot;
@@ -29,6 +30,7 @@ export interface HudProps {
   onCycleWeapon: () => void;
   touchControlsEnabled: boolean;
   onToggleTouchControls: () => void;
+  onSpawn: (mapId: MapId, place: SpawnPlace) => void;
 }
 
 export const Hud: React.FC<HudProps> = ({
@@ -52,6 +54,7 @@ export const Hud: React.FC<HudProps> = ({
   onCycleWeapon,
   touchControlsEnabled,
   onToggleTouchControls,
+  onSpawn,
 }) => {
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [coverageOpen, setCoverageOpen] = useState(false);
@@ -349,6 +352,10 @@ export const Hud: React.FC<HudProps> = ({
             ))}
           </div>
         )}
+      </div>
+
+      <div className="fixed top-2 left-2.5 z-20">
+        <SpawnMenu current={hud.mapId} onSpawn={onSpawn} />
       </div>
 
       {/* CONTEXTUAL PROMPTS & ACTIVE MISSION (BOTTOM-LEFT, CLEARS TOUCH JOYSTICK/ARROWS) */}

@@ -291,6 +291,10 @@ export default function App() {
     engineRef.current?.switchMap(mapId);
   }, []);
 
+  const handleSpawn = useCallback((mapId: MapId, place: 'start' | 'mountain') => {
+    engineRef.current?.spawnAt(mapId, place);
+  }, []);
+
   const handleToggleMute = useCallback(() => {
     engineRef.current?.toggleMute();
   }, []);
@@ -398,6 +402,7 @@ export default function App() {
             onCycleWeapon={handleCycleWeapon}
             touchControlsEnabled={touchControlsEnabled}
             onToggleTouchControls={handleToggleTouchControls}
+            onSpawn={handleSpawn}
           />
           {modal === 'none' && touchControlsEnabled && !hud.isWrecked && (
             <MobileControls
