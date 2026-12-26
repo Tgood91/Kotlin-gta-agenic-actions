@@ -249,10 +249,20 @@ export class ChinookGameEngine {
   private readonly viewCamera = new THREE.PerspectiveCamera(50, 1, 0.02, 6);
   private viewModel: { id: OnFootWeaponId; group: THREE.Group; muzzle: THREE.Object3D } | null = null;
   private readonly scopeView = new THREE.Group();
-  private readonly muzzleFlash = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.035, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
-  );
+  /** First-person muzzle flash: one soft glow facing the shooter and two along the barrel. Texture made with the Airogel generator. */
+  private readonly muzzleFlash = (() => {
+    const flash = new THREE.Group();
+    const map = new THREE.TextureLoader().load('/assets/fx/muzzle-flash.webp');
+    map.colorSpace = THREE.SRGBColorSpace;
+    const glow = new THREE.MeshBasicMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    flash.add(new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.12), glow));
+    for (const turn of [0, Math.PI / 2]) {
+      const plume = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.17).rotateX(-Math.PI / 2).translate(0, 0, -0.065), glow);
+      plume.rotation.z = turn;
+      flash.add(plume);
+    }
+    return flash;
+  })();
   // Shared by every tracer, spark and skid mark of a colour, so firing allocates no materials
   private readonly flatMats = new Map<number, THREE.MeshBasicMaterial>();
   private readonly skidMat = new THREE.MeshBasicMaterial({ color: 0x161b20, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
