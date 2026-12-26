@@ -839,6 +839,27 @@ export class ChinookGameEngine {
     this.emitHud();
   }
 
+  /** Start over at a map's own start, or at a place inside it (the Spawn button). */
+  public spawnAt(mapId: MapId, place: 'start' | 'mountain' = 'start'): void {
+    if (!this.ready(mapId, () => this.spawnAt(mapId, place))) return;
+    this.clearMissions();
+    this.loadMap(mapId, true);
+    this.save.currentMap = mapId;
+    let name = getMapInfo(mapId).name;
+    const town = place === 'mountain' ? this.builtMap.garages?.[0] : undefined;
+    if (town) {
+      // Out front of the mountain town's garage, facing back down the highway
+      this.physics.reset(town[0] + 14, town[1], -Math.PI / 2);
+      this.camFollowYaw = this.physics.heading;
+      [this.camLookX, this.camLookZ] = [this.physics.x, this.physics.z];
+      this.vehicleRig?.root.position.set(this.physics.x, this.groundAt(this.physics.x, this.physics.z), this.physics.z);
+      name = 'the mountain town';
+    }
+    this.commitSave();
+    this.showToast(`Spawned in ${name}`, 'info');
+    this.emitHud();
+  }
+
   public selectOrBuyVehicle(vehicleId: VehicleId): boolean {
     const spec = getVehicleSpec(vehicleId);
     const owned = ownsVehicle(this.save, vehicleId);

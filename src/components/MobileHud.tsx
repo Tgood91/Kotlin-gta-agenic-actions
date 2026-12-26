@@ -6,6 +6,7 @@ import { getOnFootWeaponSpec } from '../game/onFootWeapons';
 import { HudProps } from './Hud';
 import { MiniMap } from './MiniMap';
 import { PhoneMenu } from './PhoneMenu';
+import { SpawnMenu } from './SpawnMenu';
 
 const TOAST_BORDER: Record<string, string> = { cash: 'border-brand', warn: 'border-danger', op: 'border-info' };
 /** Messages name keys, as in "(E/V to re-enter)"; there are none on a touch screen */
@@ -83,6 +84,7 @@ export const MobileHud: React.FC<HudProps> = (props) => {
               {[1, 2, 3, 4, 5].map((n) => <span key={n} className={n <= hud.wantedLevel ? 'text-gold' : 'text-white/25'}>★</span>)}
             </div>
           )}
+          <SpawnMenu current={hud.mapId} onSpawn={props.onSpawn} />
           {mission && (
             <div className={`${panel} pl-3 pr-1 py-1 w-[190px] flex items-center gap-1 text-xs text-text`}>
               <div className="min-w-0 flex-1 py-1">
