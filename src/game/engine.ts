@@ -183,6 +183,9 @@ const ENEMY_TOP = { convoy: 3.4, interceptor: 2.6, drone: 4.2, jammer: 9, boss: 
 /** Lines up the sun in the sky picture with the downtown sunlight. */
 const SUN_TURN = -Math.atan2(51, 72);
 
+/** How long the first-person muzzle flash shows: about six frames, long enough to see and to show on a phone video. */
+const FLASH_SECONDS = 0.1;
+
 export class ChinookGameEngine {
   private container: HTMLElement;
   private callbacks: EngineCallbacks;
@@ -243,6 +246,8 @@ export class ChinookGameEngine {
   private aiming = false;
   private aimBlend = 0;
   private recoil = 0;
+  /** Seconds left on the muzzle flash. Kept apart from recoil so the flash can stay up long enough to see without changing the kick. */
+  private flashTimer = 0;
   private lookPointer: { id: number; x: number; y: number } | null = null;
   private lockRefused = false;
   private readonly viewScene = new THREE.Scene();
@@ -1740,9 +1745,12 @@ export class ChinookGameEngine {
     group.rotation.set(this.recoil * 0.12 - lower * 0.6, (1 - a) * 0.035, lower * 0.35);
     this.scopeView.visible = id === 'winchesstar300' && a > 0.8;
     group.visible = !this.scopeView.visible;
-    this.muzzleFlash.visible = this.recoil > 0.55;
+    // Full size for the first half, then it shrinks away
+    this.flashTimer = Math.max(0, this.flashTimer - dt);
+    const flash = this.flashTimer / FLASH_SECONDS;
+    this.muzzleFlash.visible = flash > 0;
     this.muzzleFlash.rotation.z = this.recoil * 40;
-    this.muzzleFlash.scale.setScalar(0.7 + this.recoil);
+    this.muzzleFlash.scale.setScalar(0.5 + 1.2 * Math.min(1, flash * 2));
     if (this.viewCamera.aspect !== this.camera.aspect) {
       this.viewCamera.aspect = this.camera.aspect;
       this.viewCamera.updateProjectionMatrix();
@@ -2252,6 +2260,7 @@ export class ChinookGameEngine {
       this.aimPitch += spec.pellets > 1 || spec.id === 'winchesstar300' ? 0.03 : 0.008;
     } else this.onFootRig.muzzlePoint.getWorldPosition(_vecA);
     this.recoil = 1;
+    this.flashTimer = FLASH_SECONDS;
     const col = new THREE.Color(spec.color).getHex();
     // Scale WEAPONS-SPECS.md HP card damage (9..17) smoothly to vehicle/boss HP pool
     const dmgScale = spec.ignoresArmour ? 3.2 : 2.3;
