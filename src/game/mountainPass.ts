@@ -335,13 +335,16 @@ varying vec3 vUp;
 varying float vHeight;
 // A texture laid on from above stretches into streaks on steep faces, so every layer is laid on
 // three ways, from above and from the two sides (across x, and across z, against height),
-// and blended by the slope at every angle
+// and blended by the slope at every angle above flat
 vec3 sideWeights() {
   vec3 w = pow(abs(normalize(vUp)), vec3(4.0));
   return w / (w.x + w.y + w.z);
 }
 vec4 laid(sampler2D t, vec2 top, float up, vec3 w) {
-  return texture2D(t, top) * w.y + texture2D(t, vec2(top.x, up)) * w.z + texture2D(t, vec2(top.y, up)) * w.x;
+  vec4 c = texture2D(t, top);
+  // Flat ground (under about 5 degrees) needs only the view from above: the sides would add under 0.01%
+  if (w.y > 0.9999) return c;
+  return c * w.y + texture2D(t, vec2(top.x, up)) * w.z + texture2D(t, vec2(top.y, up)) * w.x;
 }`,
       )
       .replace(
