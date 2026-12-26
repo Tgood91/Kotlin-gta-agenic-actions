@@ -54,6 +54,8 @@ export interface MapLandmark {
 
 export interface BuiltCalgaryMap {
   id: MapId;
+  /** Height of the ground, where the map has hills you can drive on. Flat maps leave it out. */
+  groundAt?: (x: number, z: number) => number;
   root: THREE.Group;
   waterMesh: THREE.Mesh | null;
   colliders: BoxCollider[];
@@ -63,6 +65,8 @@ export interface BuiltCalgaryMap {
   patrolLoop: Array<[number, number]>;
   landmarks: MapLandmark[];
   garagePos: [number, number];
+  /** Other garages, by the point in front of each door. */
+  garages?: Array<[number, number]>;
   spawnPos: [number, number];
   worldRadius: number;
   /** Real-street maps: collision, routing and vendors come from here instead of the box and band lists. */

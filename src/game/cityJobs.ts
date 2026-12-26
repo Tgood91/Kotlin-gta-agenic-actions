@@ -1,4 +1,4 @@
-import { CityId, CityPlace, Downtown, VendorKind } from './downtown';
+import { CityId, CityPlace, CityVendorSpot, Downtown, VendorKind } from './downtown';
 
 /** Vendors and street jobs in the real cities. Every vendor is made up; stops are real places or street corners. */
 export interface CityVendor {
@@ -12,6 +12,11 @@ export interface CityVendor {
   z: number;
   stop: [number, number];
   face: number;
+  look?: CityVendorSpot['look'];
+  offer?: CityVendorSpot['offer'];
+  course?: CityStop[];
+  courseTitle?: string;
+  courseRate?: [number, number, number];
 }
 
 export interface CityStop {
@@ -147,7 +152,9 @@ export function cityVendors(city: Downtown): CityVendor[] {
   return city.vendors.flatMap((v) => {
     if (v.kind === 'garage') return [];
     const n = (count[v.kind] = (count[v.kind] ?? -1) + 1);
-    return [{ id: `${v.kind}_${n}`, kind: v.kind, ...names[v.kind][n % names[v.kind].length], ...LOOK[v.kind], x: v.x, z: v.z, stop: v.stop, face: v.face }];
+    const { name, pitch, look, offer, course, courseTitle, courseRate } = v;
+    const own = name && pitch ? { name, pitch } : names[v.kind][n % names[v.kind].length];
+    return [{ id: `${v.kind}_${n}`, kind: v.kind, ...own, ...LOOK[v.kind], x: v.x, z: v.z, stop: v.stop, face: v.face, look, offer, course, courseTitle, courseRate }];
   });
 }
 
@@ -202,6 +209,17 @@ export function streetPrice(vendorId: string, good: StreetGood, now = Date.now()
   return { buy, sell: Math.round(buy * 0.9) };
 }
 
+/**
+ * Under the counter at the two underground markets: the Mythical Black Draco, 15-25% under the marketplace's listing
+ * price (10,017 Silver, `black-draco` in the marketplace's weapons list). Each dealer's cut changes every four minutes.
+ * It can't be sold back, like everything else bought in the game.
+ */
+export const UNDERGROUND_DRACO = { weapon: 'black_draco_762' as const, name: 'Mythical Black Draco 7.62mm', marketPrice: 10_017 };
+export function undergroundDracoPrice(vendorId: string, now = Date.now()): number {
+  const off = 0.15 + hash(`${vendorId}|draco|${Math.floor(now / 240_000)}`) * 0.1;
+  return Math.round(UNDERGROUND_DRACO.marketPrice * (1 - off));
+}
+
 export interface JobOffer {
   id: CityJobId;
   title: string;
@@ -217,8 +235,10 @@ const JOB_OFFERS: Partial<Record<CityVendor['kind'], JobOffer[]>> = {
   market: [{ id: 'hot_run', title: 'Make a hot run', about: 'Collect a package and lose the police on the way. Two stars once it is on board.' }],
 };
 
-export function jobOffers(city: Downtown | null, kind: CityVendor['kind']): JobOffer[] {
+export function jobOffers(city: Downtown | null, kind: CityVendor['kind'], vendor?: CityVendor): JobOffer[] {
   const offers = JOB_OFFERS[kind] ?? [];
+  // A vendor with its own course offers that instead
+  if (vendor?.offer && vendor.course) return offers.slice(0, 1).map((o) => ({ ...o, ...vendor.offer! }));
   return city ? offers.map((o) => (o.id === 'race' ? { ...o, title: RACES[city.id].offer } : o)) : offers;
 }
 
@@ -259,6 +279,10 @@ export function planCityJob(city: Downtown, id: CityJobId, from: { x: number; z:
     const { rate, base, pace, ...rest } = plan;
     return { id, ...rest, pay: Math.round(base + far * rate), seconds: Math.round(20 + plan.stops.length * 8 + far / pace) };
   };
+  if (vendor?.course?.length && vendor.courseRate && JOB_OFFERS[vendor.kind]?.[0]?.id === id) {
+    const [base, rate, pace] = vendor.courseRate;
+    return finish({ title: vendor.courseTitle ?? vendor.name, stops: vendor.course, base, rate, pace, rep: Math.round(30 + vendor.course.length * 8) });
+  }
   switch (id) {
     case 'cab': {
       const a = place(city, FARE_FROM, from, 80, 600);

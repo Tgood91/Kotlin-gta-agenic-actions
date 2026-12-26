@@ -225,7 +225,7 @@ export class VehiclePhysicsController {
     // World mountain boundary clamp
     const distFromOrigin = Math.hypot(this.x, this.z);
     if (city) {
-      const hit = city.resolve(this.x, this.z, prevX, prevZ, carRadius);
+      const hit = city.resolve(this.x, this.z, prevX, prevZ, carRadius, true);
       if (hit.hit) {
         this.x = hit.x;
         this.z = hit.z;

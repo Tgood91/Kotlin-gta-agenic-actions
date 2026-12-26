@@ -45,6 +45,16 @@ export interface CityVendorSpot {
   z: number;
   stop: Point;
   face: number;
+  /** Vendors outside the street data carry their own name and look. */
+  name?: string;
+  pitch?: string;
+  look?: 'diner' | 'underground';
+  /** A job on fixed stops instead of random ones. */
+  offer?: { title: string; about: string };
+  course?: Array<{ label: string; x: number; z: number; done: string; rolling?: boolean }>;
+  courseTitle?: string;
+  /** Base pay, pay per metre, and the metres per second the clock allows. */
+  courseRate?: [number, number, number];
 }
 type Prop = { x: number; z: number; face: number };
 interface Link {
@@ -112,6 +122,10 @@ export class Downtown {
   /** Streets leaving each junction: legal for traffic, and any direction for police and GPS. */
   readonly legal: Link[][];
   readonly links: Link[][];
+
+  /** Open country past the west wall, reached through a gap in it. Only the player goes there: see `resolve`'s `roam`. */
+  /** Land beyond the west wall, reached through a gap in it: keeps a point within its drivable corridor. */
+  annex: { gapZ: number; gapHalf: number; clamp(x: number, z: number, r: number): [number, number] } | null = null;
 
   private readonly solids: Point[][] = [];
   private readonly solidCells = new Map<number, number[]>();
@@ -285,8 +299,8 @@ export class Downtown {
     return this.resolve(x, z, x, z, r).hit || this.inWater(x, z);
   }
 
-  /** Moves a circle out of buildings, back from the water's edge, and inside the map. */
-  resolve(x: number, z: number, fromX: number, fromZ: number, r: number): SolidHit {
+  /** Moves a circle out of buildings, back from the water's edge, and inside the map. With `roam`, the map includes the open country past the west wall. */
+  resolve(x: number, z: number, fromX: number, fromZ: number, r: number, roam = false): SolidHit {
     const out: SolidHit = { x, z, nx: 0, nz: 0, hit: false };
     for (const id of this.solidCells.get(cellKey(x, z)) ?? []) {
       const ring = this.solids[id];
@@ -338,6 +352,21 @@ export class Downtown {
       out.hit = true;
     }
     const b = this.bounds;
+    const a = roam ? this.annex : null;
+    if (a && out.x < b.minX + r) {
+      const gap = Math.abs(out.z - a.gapZ) <= a.gapHalf - r;
+      if (gap || fromX < b.minX + r) {
+        // Out in the valley, or passing through the gap: stay in the valley, and the wall beside the gap still stops you
+        let [cx, cz] = a.clamp(out.x, out.z, r);
+        if (!gap) cx = Math.min(cx, b.minX - r);
+        if (cx !== out.x || cz !== out.z) {
+          out.nx = Math.sign(cx - out.x);
+          out.nz = out.nx ? 0 : Math.sign(cz - out.z);
+          [out.x, out.z, out.hit] = [cx, cz, true];
+        }
+        return out;
+      }
+    }
     const cx = Math.max(b.minX + r, Math.min(b.maxX - r, out.x));
     const cz = Math.max(b.minZ + r, Math.min(b.maxZ - r, out.z));
     if (cx !== out.x || cz !== out.z) {
