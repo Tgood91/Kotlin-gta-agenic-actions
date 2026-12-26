@@ -1,6 +1,7 @@
 import React from 'react';
 import { JOBS, OPS } from '../game/catalog';
-import { CityJobId, CityVendor, FoodItem, jobOffers, menuFor, STREET_CARRY_LIMIT, STREET_GOODS, StreetGood, streetPrice } from '../game/cityJobs';
+import { CityJobId, CityVendor, FoodItem, jobOffers, menuFor, STREET_CARRY_LIMIT, STREET_GOODS, StreetGood, streetPrice, UNDERGROUND_DRACO, undergroundDracoPrice } from '../game/cityJobs';
+import { ownsFootWeapon } from '../game/marketItems';
 import { getCity } from '../game/downtown';
 import { SaveData } from '../game/types';
 
@@ -11,6 +12,7 @@ interface VendorModalProps {
   maxHp: number;
   onBuyFood: (item: FoodItem) => void;
   onTrade: (vendorId: string, good: StreetGood, buying: boolean) => void;
+  onBuyDraco: (vendorId: string) => void;
   onStartCityJob: (id: CityJobId, vendorId: string) => void;
   onStartJob: (id: string) => void;
   onStartOp: (id: string) => void;
@@ -29,7 +31,7 @@ const Row: React.FC<{ title: string; note: string; children: React.ReactNode }> 
   </li>
 );
 
-export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxHp, onBuyFood, onTrade, onStartCityJob, onStartJob, onStartOp, onClose }) => {
+export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxHp, onBuyFood, onTrade, onBuyDraco, onStartCityJob, onStartJob, onStartOp, onClose }) => {
   const color = `#${vendor.color.toString(16).padStart(6, '0')}`;
   const city = getCity(save.currentMap);
   const begin = (start: () => void) => {
@@ -81,6 +83,20 @@ export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxH
                 </button>
               </Row>
             ))}
+
+          {vendor.look === 'underground' &&
+            (() => {
+              const price = undergroundDracoPrice(vendor.id);
+              const owned = ownsFootWeapon(save, UNDERGROUND_DRACO.weapon);
+              const off = Math.round((1 - price / UNDERGROUND_DRACO.marketPrice) * 100);
+              return (
+                <Row title={UNDERGROUND_DRACO.name} note={owned ? 'You already have one.' : `${off}% under the marketplace price of ${UNDERGROUND_DRACO.marketPrice.toLocaleString()}. No resale.`}>
+                  <button type="button" className={`${action} bg-gold text-ink`} disabled={owned || save.cash < price} onClick={() => onBuyDraco(vendor.id)}>
+                    Buy {price.toLocaleString()}
+                  </button>
+                </Row>
+              );
+            })()}
 
           {vendor.kind === 'market' &&
             STREET_GOODS.map((good) => {

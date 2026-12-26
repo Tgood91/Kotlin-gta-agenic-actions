@@ -209,6 +209,17 @@ export function streetPrice(vendorId: string, good: StreetGood, now = Date.now()
   return { buy, sell: Math.round(buy * 0.9) };
 }
 
+/**
+ * Under the counter at the two underground markets: the Mythical Black Draco, 15-25% under the marketplace's listing
+ * price (10,017 Silver, `black-draco` in the marketplace's weapons list). Each dealer's cut changes every four minutes.
+ * It can't be sold back, like everything else bought in the game.
+ */
+export const UNDERGROUND_DRACO = { weapon: 'black_draco_762' as const, name: 'Mythical Black Draco 7.62mm', marketPrice: 10_017 };
+export function undergroundDracoPrice(vendorId: string, now = Date.now()): number {
+  const off = 0.15 + hash(`${vendorId}|draco|${Math.floor(now / 240_000)}`) * 0.1;
+  return Math.round(UNDERGROUND_DRACO.marketPrice * (1 - off));
+}
+
 export interface JobOffer {
   id: CityJobId;
   title: string;

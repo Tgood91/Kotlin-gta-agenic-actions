@@ -34,6 +34,8 @@ import {
   STREET_GOODS,
   StreetGood,
   streetPrice,
+  UNDERGROUND_DRACO,
+  undergroundDracoPrice,
 } from './cityJobs';
 import { fetchCity, getCity, isCityMap, Point, pursue, StreetRider, wander } from './downtown';
 import { AftermarketPartId, LuaMarketItem } from './types';
@@ -1243,6 +1245,21 @@ export class ChinookGameEngine {
     this.audio.playCashReward();
     this.showToast(buying ? `Bought ${good.name} (-${price.buy} Silver)` : `Sold ${good.name} (+${price.sell} Silver)`, 'cash');
     if (Math.random() < 0.06) this.addWantedStar(1, 'Someone called in the deal!');
+    this.commitSave();
+    return true;
+  }
+
+  /** Buys the Black Draco from an underground market, if you don't have one already. */
+  public buyUndergroundDraco(vendorId: string): boolean {
+    const vendor = this.builtMap.vendors?.find((v) => v.id === vendorId);
+    const id = UNDERGROUND_DRACO.weapon;
+    const price = undergroundDracoPrice(vendorId);
+    if (vendor?.look !== 'underground' || ownsFootWeapon(this.save, id) || this.save.cash < price) return false;
+    this.save.cash -= price;
+    this.save.ownedOnFootWeapons.push(id);
+    this.onFootAmmoMap[id] = getOnFootWeaponSpec(id).magSize;
+    this.audio.playCashReward();
+    this.showToast(`Bought ${UNDERGROUND_DRACO.name} (-${price.toLocaleString()} Silver)`, 'cash');
     this.commitSave();
     return true;
   }

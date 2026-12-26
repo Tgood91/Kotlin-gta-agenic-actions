@@ -129,6 +129,10 @@ export default function App() {
     engineRef.current?.tradeStreetGood(vendorId, good, buying);
   }, []);
 
+  const handleBuyDraco = useCallback((vendorId: string) => {
+    engineRef.current?.buyUndergroundDraco(vendorId);
+  }, []);
+
   const handleStartCityJob = useCallback(
     (id: CityJobId, vendorId: string) => {
       engineRef.current?.startCityJob(id, vendorId);
@@ -421,6 +425,7 @@ export default function App() {
           maxHp={hud.maxHp}
           onBuyFood={handleBuyFood}
           onTrade={handleTradeStreetGood}
+          onBuyDraco={handleBuyDraco}
           onStartCityJob={handleStartCityJob}
           onStartJob={handleStartJob}
           onStartOp={handleStartOp}
