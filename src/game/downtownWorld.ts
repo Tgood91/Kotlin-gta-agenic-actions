@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createRockies } from './rockies';
+import { clearRockies, createRockies } from './rockies';
+import { createMountainPass, PASS_GAP } from './mountainPass';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CityVendor, cityVendors } from './cityJobs';
 import { CityBuilding, CityId, Downtown, getCity, inRing, Point } from './downtown';
@@ -627,6 +628,9 @@ const STYLES: Record<CityId, { prairie: number; verge: [number, number]; leaves:
 };
 
 /** The city's data must already be loaded: see `fetchCity`. */
+/** Where Bow Trail SW meets the west edge of downtown, between its two carriageways. */
+const PASS_Z = -121;
+
 export function buildCity(id: CityId, textures: ProceduralTextureSet): BuiltCalgaryMap {
   let maps = built.get(textures);
   if (!maps) built.set(textures, (maps = new Map()));
@@ -944,11 +948,16 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
   landmarks.push({ x: garage.x, z: garage.z, label: style.garage });
 
   // ---- Edge of the map: a low barrier, then prairie and mountains, or wooded hills ----
+  // In Calgary, Bow Trail runs on through a gap in the west wall and up into the Rockies
+  const pass = city.id === 'downtown_calgary' ? createMountainPass(minX, PASS_Z) : null;
+  city.annex = pass && { gapZ: PASS_Z, gapHalf: PASS_GAP, depth: pass.depth, half: pass.half };
+  const [gapLo, gapHi] = pass ? [PASS_Z - PASS_GAP, PASS_Z + PASS_GAP] : [midZ, midZ];
   const barrier = new THREE.Mesh(
     mergeGeometries([
       box(maxX - minX, 1.1, 0.6, midX, 0.55, minZ, 0xd7d2c8),
       box(maxX - minX, 1.1, 0.6, midX, 0.55, maxZ, 0xd7d2c8),
-      box(0.6, 1.1, maxZ - minZ, minX, 0.55, midZ, 0xd7d2c8),
+      box(0.6, 1.1, gapLo - minZ, minX, 0.55, (minZ + gapLo) / 2, 0xd7d2c8),
+      box(0.6, 1.1, maxZ - gapHi, minX, 0.55, (gapHi + maxZ) / 2, 0xd7d2c8),
       box(0.6, 1.1, maxZ - minZ, maxX, 0.55, midZ, 0xd7d2c8),
     ]),
     plain,
@@ -964,6 +973,10 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
     const mountains = createRockies(330, 'alpine_mix');
     mountains.scale.set(9, 7, 9);
     mountains.position.set(midX, 0, midZ);
+    if (pass) {
+      clearRockies(mountains, pass.overlaps);
+      root.add(pass.group);
+    }
     root.add(mountains);
   }
 
@@ -973,6 +986,7 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
   return {
     id: city.id,
     root,
+    groundAt: pass?.groundAt,
     waterMesh,
     colliders: [],
     roads2D: [],

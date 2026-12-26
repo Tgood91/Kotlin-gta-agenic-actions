@@ -54,6 +54,8 @@ export interface MapLandmark {
 
 export interface BuiltCalgaryMap {
   id: MapId;
+  /** Height of the ground, where the map has hills you can drive on. Flat maps leave it out. */
+  groundAt?: (x: number, z: number) => number;
   root: THREE.Group;
   waterMesh: THREE.Mesh | null;
   colliders: BoxCollider[];

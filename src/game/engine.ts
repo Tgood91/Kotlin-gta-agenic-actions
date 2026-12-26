@@ -163,6 +163,8 @@ export interface EngineCallbacks {
 // Reusable scratch math objects (Zero GC inside animation loop)
 const _vecA = new THREE.Vector3();
 const _vecB = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+const _tilt = new THREE.Quaternion();
 const _colorTmp = new THREE.Color();
 
 /** First-person hold per weapon: hip x, y, z; aimed y, z; aimed field of view. */
@@ -246,6 +248,10 @@ export class ChinookGameEngine {
   private aiming = false;
   private aimBlend = 0;
   private recoil = 0;
+  /** How the car leans to fit the slope it is on, eased so bumps don't jitter. */
+  private readonly carTilt = new THREE.Quaternion();
+  /** Ground height under the camera's target, eased. */
+  private camGround = 0;
   /** Seconds left on the muzzle flash. Kept apart from recoil so the flash can stay up long enough to see without changing the kick. */
   private flashTimer = 0;
   private lookPointer: { id: number; x: number; y: number } | null = null;
@@ -985,7 +991,7 @@ export class ChinookGameEngine {
       this.footWalkPhase = 0;
       this.dodgeVelX = 0;
       this.dodgeVelZ = 0;
-      this.onFootRig.root.position.set(this.footX, 0, this.footZ);
+      this.onFootRig.root.position.set(this.footX, this.groundAt(this.footX, this.footZ), this.footZ);
       this.onFootRig.root.rotation.y = this.footHeading;
       this.onFootRig.root.visible = true;
       this.audio.updateContinuous(0, 0, false, false);
@@ -1027,7 +1033,7 @@ export class ChinookGameEngine {
       this.trafficCars.splice(nearestIdx, 1);
 
       this.physics.reset(stolen.x, stolen.z, stolen.heading);
-      this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
+      this.vehicleRig.root.position.set(this.physics.x, this.groundAt(this.physics.x, this.physics.z), this.physics.z);
       this.vehicleRig.root.rotation.y = this.physics.heading;
       this.vehicleRig.setPaintColor(stolen.colorHex);
       if (!marketCarSpec(this.save.equippedVehicle)) this.save.vehiclePaint[this.save.equippedVehicle] = stolen.colorHex;
@@ -1646,7 +1652,7 @@ export class ChinookGameEngine {
       this.camLookY = 1.4;
       this.camLookZ = this.physics.z;
       if (this.vehicleRig) {
-        this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
+        this.vehicleRig.root.position.set(this.physics.x, this.groundAt(this.physics.x, this.physics.z), this.physics.z);
         this.vehicleRig.root.rotation.y = this.physics.heading;
       }
       const fx = -Math.sin(this.physics.heading);
@@ -1770,7 +1776,7 @@ export class ChinookGameEngine {
     const spec = getVehicleSpec(this.save.equippedVehicle);
     const paint = this.save.vehiclePaint[this.save.equippedVehicle] ?? spec.defaultColor;
     this.vehicleRig = createVehicleRig(this.save.equippedVehicle, paint, this.save.equippedWeapon, this.textures);
-    this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
+    this.vehicleRig.root.position.set(this.physics.x, this.groundAt(this.physics.x, this.physics.z), this.physics.z);
     this.vehicleRig.root.rotation.y = this.physics.heading;
     this.scene.add(this.vehicleRig.root);
   }
@@ -1900,6 +1906,18 @@ export class ChinookGameEngine {
       maxHp: 85 + this.wantedLevel * 12,
       fireCooldown: 1.8,
     });
+  }
+
+  /** Height of the ground at (x, z): 0 on flat maps, the hillside out in the mountains. */
+  private groundAt(x: number, z: number): number {
+    return this.builtMap.groundAt?.(x, z) ?? 0;
+  }
+
+  /** Uphill direction and steepness at (x, z), as rise per metre east and south. */
+  private groundSlope(x: number, z: number): [number, number] {
+    if (!this.builtMap.groundAt) return [0, 0];
+    const g = this.builtMap.groundAt;
+    return [(g(x + 1.5, z) - g(x - 1.5, z)) / 3, (g(x, z + 1.5) - g(x, z - 1.5)) / 3];
   }
 
   private getActivePlayerX(): number {
@@ -2540,7 +2558,7 @@ export class ChinookGameEngine {
         }
       }
       if (this.builtMap.city) {
-        const hit = this.builtMap.city.resolve(nextCarX, nextCarZ, this.physics.x, this.physics.z, carR);
+        const hit = this.builtMap.city.resolve(nextCarX, nextCarZ, this.physics.x, this.physics.z, carR, true);
         nextCarX = hit.x;
         nextCarZ = hit.z;
         if (hit.hit) this.physics.vx = this.physics.vz = 0;
@@ -2548,7 +2566,7 @@ export class ChinookGameEngine {
       this.physics.x = nextCarX;
       this.physics.z = nextCarZ;
       this.physics.speed = Math.hypot(this.physics.vx, this.physics.vz);
-      this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
+      this.vehicleRig.root.position.set(this.physics.x, this.groundAt(this.physics.x, this.physics.z), this.physics.z);
       this.vehicleRig.boostFlameLeft.visible = false;
       this.vehicleRig.boostFlameRight.visible = false;
       this.vehicleRig.brakeLights.emissiveIntensity = 0.45;
@@ -2569,6 +2587,14 @@ export class ChinookGameEngine {
       const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualBoost;
 
       const input: VehicleInput = { throttle, steer, handbrake, boost };
+
+      // Hills pull the car downhill: you lose speed climbing and gain it coming down
+      const [upX, upZ] = this.groundSlope(this.physics.x, this.physics.z);
+      if (upX || upZ) {
+        const pull = (9.8 * dt) / Math.sqrt(1 + upX * upX + upZ * upZ);
+        this.physics.vx -= upX * pull;
+        this.physics.vz -= upZ * pull;
+      }
 
       // 2. Step core vehicle physics & drift combo calculation
       const physRes = this.physics.step(
@@ -2619,8 +2645,13 @@ export class ChinookGameEngine {
       }
 
       // 3. Apply vehicle transforms, wheel rotation, steering, body roll/pitch, flames & skid marks
-      this.vehicleRig.root.position.set(this.physics.x, 0, this.physics.z);
-      this.vehicleRig.root.rotation.y = this.physics.heading;
+      this.vehicleRig.root.position.set(this.physics.x, this.groundAt(this.physics.x, this.physics.z), this.physics.z);
+      this.vehicleRig.root.rotation.set(0, this.physics.heading, 0);
+      // Lean the whole car to the slope under it
+      const [slopeX, slopeZ] = this.groundSlope(this.physics.x, this.physics.z);
+      _tilt.setFromUnitVectors(_up, _vecB.set(-slopeX, 1, -slopeZ).normalize());
+      this.carTilt.slerp(_tilt, 1 - Math.exp(-10 * dt));
+      this.vehicleRig.root.quaternion.premultiply(this.carTilt);
       this.vehicleRig.bodyGroup.rotation.z = this.physics.bodyRoll;
       this.vehicleRig.bodyGroup.rotation.x = this.physics.bodyPitch;
 
@@ -2751,10 +2782,19 @@ export class ChinookGameEngine {
       desiredLookY -= this.isOnFoot ? 1.1 : 2.4;
     }
 
+    // Out in the hills, everything the camera aims for rides on the ground under the player
+    this.camGround += (this.groundAt(activeX, activeZ) - this.camGround) * (1 - Math.exp(-10 * dt));
+    desiredCamY += this.camGround;
+    desiredLookY += this.camGround;
+
     const posDamp = 1 - Math.exp(-posLambda * dt);
     this.camera.position.x += (desiredCamX - this.camera.position.x) * posDamp;
     this.camera.position.y += (desiredCamY - this.camera.position.y) * posDamp;
     this.camera.position.z += (desiredCamZ - this.camera.position.z) * posDamp;
+    // and never sinks into a hillside behind the car
+    if (this.builtMap.groundAt && this.cameraMode !== 'hood') {
+      this.camera.position.y = Math.max(this.camera.position.y, this.groundAt(this.camera.position.x, this.camera.position.z) + 1.2);
+    }
 
     const lookDamp = this.cameraMode === 'hood' ? 1 : 1 - Math.exp(-12 * dt);
     this.onFootRig.root.visible = this.isOnFoot && !this.firstPerson;
@@ -2786,7 +2826,8 @@ export class ChinookGameEngine {
 
     // Keep tight shadow frustum centered around active player
     this.placeSun(activeX, activeZ);
-    this.sunLight.target.position.set(activeX, 0, activeZ);
+    this.sunLight.position.y += this.camGround;
+    this.sunLight.target.position.set(activeX, this.camGround, activeZ);
     this.builtMap.update?.(this.camera, activeX, activeZ, this.cameraMode === 'hood' ? 0 : this.cameraMode === 'iso' ? 11 : 5);
 
     this.emitHudThrottled(dt);
@@ -2918,7 +2959,7 @@ export class ChinookGameEngine {
     // World radius boundary clamp
     const distFromCenter = Math.hypot(nextX, nextZ);
     if (this.builtMap.city) {
-      const hit = this.builtMap.city.resolve(nextX, nextZ, this.footX, this.footZ, playerR);
+      const hit = this.builtMap.city.resolve(nextX, nextZ, this.footX, this.footZ, playerR, true);
       nextX = hit.x;
       nextZ = hit.z;
     } else if (distFromCenter > this.builtMap.worldRadius - 4) {
@@ -2945,7 +2986,7 @@ export class ChinookGameEngine {
       this.onFootRig.bodyPivot.position.y *= Math.exp(-10 * dt);
     }
 
-    this.onFootRig.root.position.set(this.footX, 0, this.footZ);
+    this.onFootRig.root.position.set(this.footX, this.groundAt(this.footX, this.footZ), this.footZ);
     this.onFootRig.root.rotation.y = this.footHeading;
 
     if (this.keys.has('KeyF') || this.pointerDown || this.virtualFire) {
