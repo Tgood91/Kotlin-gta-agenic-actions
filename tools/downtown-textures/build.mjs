@@ -33,8 +33,12 @@ function neutral(rgb, mean, contrast) {
   for (let i = 0; i < lum.length; i++) grey.fill(Math.max(0, Math.min(255, Math.round(mean + (lum[i] - middle) * contrast))), i * 3, i * 3 + 3);
   return grey;
 }
-/** Darkens the low parts (mortar, cracks, gaps between threads) using the height map. */
-const carve = (rgb, height) => rgb.map((v, i) => Math.round(v * Math.min(1, 0.68 + height[i] / 340)));
+/** Darkens the low parts (mortar, cracks, gaps between threads) using the height map. `depth` is how dark the lowest parts get. */
+const carve = (rgb, height, depth = 0.32) => rgb.map((v, i) => Math.round(v * Math.min(1, 1 - depth + (height[i] * depth) / 108.8)));
+/** Blurs away grain finer than a phone can show, which would otherwise shimmer at a distance. */
+const soften = (rgb, n, sigma) => sharp(rgb, { raw: { width: n, height: n, channels: 3 } }).blur(sigma).raw().toBuffer();
+/** Moves a normal map towards flat; 1 keeps it, 0 makes it flat. */
+const flatten = (normal, k) => normal.map((v, i) => Math.round(i % 3 === 2 ? 255 - (255 - v) * k : 128 + (v - 128) * k));
 const orm = (rough, ao) => { const b = Buffer.alloc(rough.length); for (let i = 0; i < b.length; i += 3) { b[i] = ao[i]; b[i + 1] = rough[i]; } return b; };
 
 for (const [name, size, mean, contrast] of [["pavers", 512, 205, 0.8], ["asphalt", 512, 200, 0.7], ["slate", 512, 190, 1], ["canvas", 512, 205, 1.3], ["denim", 512, 200, 1.1], ["leather", 256, 205, 1], ["carbon", 256, 150, 1.6], ["steel", 256, 205, 0.8]]) {
@@ -44,14 +48,16 @@ for (const [name, size, mean, contrast] of [["pavers", 512, 205, 0.8], ["asphalt
 
 // Building fronts: a tile is four floors by four bays, 13.6 m on a side. The wall repeats inside it and the windows are cut in.
 const SIZE = 1024, BAY = SIZE / 4;
-for (const [name, wall, repeat, win] of [
-  ["front-brick", "brick", 8, { x0: 62, x1: 194, y0: 52, y1: 200, sill: 14 }],
-  ["front-stone", "pavers", 4, { x0: 40, x1: 216, y0: 46, y1: 206, sill: 10 }],
+// Walls are seen from across the street, so they are kept soft: low contrast, shallow mortar, gentle bumps.
+for (const [name, wall, repeat, win, soft] of [
+  ["front-brick", "brick", 8, { x0: 62, x1: 194, y0: 52, y1: 200, sill: 14 }, { contrast: 0.5, depth: 0.18, blur: 0.8, bumps: 0.5 }],
+  ["front-stone", "pavers", 4, { x0: 40, x1: 216, y0: 46, y1: 206, sill: 10 }, { contrast: 0.4, depth: 0.14, blur: 1.4, bumps: 0.4 }],
   ["front-glass", null, 1, { x0: 7, x1: 249, y0: 26, y1: 250, sill: 0 }],
 ]) {
   const n = SIZE / repeat;
   const surface = wall ? await Promise.all(["albedo", "normal-gl", "roughness", "ao", "height"].map((m) => read(wall, m, n))) : null;
-  const grey = surface && carve(neutral(surface[0], 205, 0.85), surface[4]);
+  if (surface) [surface[0], surface[1]] = [await soften(surface[0], n, soft.blur), flatten(await soften(surface[1], n, soft.blur), soft.bumps)];
+  const grey = surface && carve(neutral(surface[0], 205, soft.contrast), surface[4], soft.depth);
   const color = Buffer.alloc(SIZE * SIZE * 3), normal = Buffer.alloc(color.length), rma = Buffer.alloc(color.length);
   for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
     const i = (y * SIZE + x) * 3, bx = x % BAY, by = y % BAY, r = Math.floor(y / BAY), c = Math.floor(x / BAY);
