@@ -831,11 +831,11 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
         {/* Header Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3 border-b border-white/10">
           <div className="min-w-0">
-            <h2 className="font-display text-base sm:text-lg font-bold text-[#f6f3ed] flex items-center gap-2">
+            <h2 className="font-display text-base sm:text-lg font-bold text-text flex items-center gap-2">
               <span>🗺</span>
               <span className="truncate">{activeMap.name}</span>
             </h2>
-            <p className="text-[11px] font-mono-num text-[#9ab0be]">
+            <p className="text-[11px] font-mono-num text-muted">
               Grid {playerGrid} · {playerQuad} · Threat {hud.wantedLevel > 0 ? `${'★'.repeat(hud.wantedLevel)}` : 'Clear'} · Coverage 577/601 (96.0%)
             </p>
           </div>
@@ -846,7 +846,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                 type="button"
                 onClick={() => setViewMode('radar')}
                 className={`px-2.5 sm:px-3 py-1.5 rounded-md cursor-pointer ${
-                  viewMode === 'radar' ? 'bg-[#e89b3c] text-[#11171c]' : 'text-[#a8bac6] hover:text-white'
+                  viewMode === 'radar' ? 'bg-brand text-ink' : 'text-[#a8bac6] hover:text-white'
                 }`}
               >
                 🎯 GPS Map
@@ -855,7 +855,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                 type="button"
                 onClick={() => setViewMode('atlas')}
                 className={`px-2.5 sm:px-3 py-1.5 rounded-md cursor-pointer ${
-                  viewMode === 'atlas' ? 'bg-[#e89b3c] text-[#11171c]' : 'text-[#a8bac6] hover:text-white'
+                  viewMode === 'atlas' ? 'bg-brand text-ink' : 'text-[#a8bac6] hover:text-white'
                 }`}
               >
                 🌍 Atlas
@@ -896,8 +896,8 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                         onClick={() => toggleLayer(l.key)}
                         className={`px-2 py-1 rounded font-semibold cursor-pointer border ${
                           layers[l.key]
-                            ? 'bg-[#e89b3c]/20 border-[#e89b3c]/60 text-[#f6d096]'
-                            : 'bg-white/5 border-white/10 text-[#8ea2b0]'
+                            ? 'bg-brand/20 border-brand/60 text-[#f6d096]'
+                            : 'bg-white/5 border-white/10 text-muted'
                         }`}
                       >
                         {l.label}
@@ -916,7 +916,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                 </div>
 
                 {/* Live Interactive Canvas */}
-                <div className="relative w-full h-[310px] sm:h-[390px] rounded-lg overflow-hidden border border-white/10 bg-[#0f161c]">
+                <div className="relative w-full h-[310px] sm:h-[390px] rounded-lg overflow-hidden border border-white/10 bg-panel">
                   <canvas
                     ref={radarCanvasRef}
                     width={640}
@@ -935,15 +935,15 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                   >
                     {activeGpsTarget && gpsStats ? (
                       <>
-                        <div className={waypoint ? 'text-[#d8b4fe] font-bold' : 'text-[#f0b254] font-bold'}>
+                        <div className={waypoint ? 'text-[#d8b4fe] font-bold' : 'text-gold font-bold'}>
                           {waypoint ? '📍' : '🎯'} {activeGpsTarget.label}
                         </div>
-                        <div className="text-[#c7d6e0]">
+                        <div className="text-soft">
                           {gpsStats.dist}m {gpsStats.bearing} · ETA ~{gpsStats.etaSec}s
                         </div>
                       </>
                     ) : (
-                      <div className="text-[#9cb0be]">Tap map to set GPS waypoint</div>
+                      <div className="text-muted">Tap map to set GPS waypoint</div>
                     )}
                   </div>
 
@@ -952,7 +952,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setRadarZoom((z) => Math.min(isCity ? 14 : 2.6, Number((isCity ? z * 1.5 : z + 0.3).toFixed(2))))}
-                      className="w-8 h-8 rounded bg-[#10171d] border border-white/20 text-white font-bold text-sm cursor-pointer"
+                      className="w-8 h-8 rounded bg-panel border border-white/20 text-white font-bold text-sm cursor-pointer"
                       aria-label="Zoom in"
                     >
                       +
@@ -960,7 +960,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setRadarZoom((z) => Math.max(0.85, Number((isCity ? z / 1.5 : z - 0.3).toFixed(2))))}
-                      className="w-8 h-8 rounded bg-[#10171d] border border-white/20 text-white font-bold text-sm cursor-pointer"
+                      className="w-8 h-8 rounded bg-panel border border-white/20 text-white font-bold text-sm cursor-pointer"
                       aria-label="Zoom out"
                     >
                       −
@@ -971,7 +971,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                         setRadarZoom(isCity ? 1.6 : 1);
                         setRadarPan({ x: 0, y: 0 });
                       }}
-                      className="w-8 h-8 rounded bg-[#10171d] border border-white/20 text-[#e89b3c] font-bold text-xs cursor-pointer"
+                      className="w-8 h-8 rounded bg-panel border border-white/20 text-brand font-bold text-xs cursor-pointer"
                       aria-label="Center map"
                     >
                       ⌖
@@ -980,7 +980,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                 </div>
 
                 {/* Live Hover / Cursor Sector Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num text-[#9ab0be] px-0.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num text-muted px-0.5">
                   <span>Tap anywhere to pin GPS route · Drag to pan{isCity && ` · ${MAP_CREDIT}`}</span>
                   <span>
                     {hoverWorld
@@ -992,9 +992,9 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
             ) : (
               <div className="p-2.5 rounded-xl border border-white/10 bg-[#0d1319] flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs text-[#f6f3ed] font-semibold">
+                  <div className="text-xs text-text font-semibold">
                     {focusedGeo.label}{' '}
-                    <span className="text-[11px] font-mono-num text-[#9ab0be] font-normal ml-1">
+                    <span className="text-[11px] font-mono-num text-muted font-normal ml-1">
                       {focusedGeo.coordsLabel}
                     </span>
                   </div>
@@ -1005,7 +1005,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                         type="button"
                         onClick={() => setAtlasLayer(layer)}
                         className={`px-2 py-1 rounded text-[10px] font-semibold capitalize cursor-pointer ${
-                          atlasLayer === layer ? 'bg-[#e89b3c] text-[#11171c]' : 'bg-white/8 text-[#a8bac6]'
+                          atlasLayer === layer ? 'bg-brand text-ink' : 'bg-white/8 text-[#a8bac6]'
                         }`}
                       >
                         {layer}
@@ -1025,14 +1025,14 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setAtlasZoom((z) => Math.min(2.2, Number((z + 0.25).toFixed(2))))}
-                      className="w-8 h-8 rounded bg-[#10171d] border border-white/20 text-white font-bold text-sm cursor-pointer"
+                      className="w-8 h-8 rounded bg-panel border border-white/20 text-white font-bold text-sm cursor-pointer"
                     >
                       +
                     </button>
                     <button
                       type="button"
                       onClick={() => setAtlasZoom((z) => Math.max(0.85, Number((z - 0.25).toFixed(2))))}
-                      className="w-8 h-8 rounded bg-[#10171d] border border-white/20 text-white font-bold text-sm cursor-pointer"
+                      className="w-8 h-8 rounded bg-panel border border-white/20 text-white font-bold text-sm cursor-pointer"
                     >
                       −
                     </button>
@@ -1042,7 +1042,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                         setAtlasZoom(1);
                         setAtlasPan({ x: 0, y: 0 });
                       }}
-                      className="w-8 h-8 rounded bg-[#10171d] border border-white/20 text-[#e89b3c] font-bold text-xs cursor-pointer"
+                      className="w-8 h-8 rounded bg-panel border border-white/20 text-brand font-bold text-xs cursor-pointer"
                     >
                       ⌖
                     </button>
@@ -1054,23 +1054,23 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
             {/* Thought-Provoking District Tactical Dossier */}
             <div className="p-3 rounded-xl border border-white/10 bg-[#172028] grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
               <div>
-                <div className="text-[#e89b3c] font-bold uppercase tracking-wide text-[10px]">District Intel</div>
-                <div className="text-[#f6f3ed] font-semibold mt-0.5">{districtIntel.zone}</div>
+                <div className="text-brand font-bold uppercase tracking-wide text-[10px]">District Intel</div>
+                <div className="text-text font-semibold mt-0.5">{districtIntel.zone}</div>
                 <div className="text-[#aebfc9] mt-0.5">{districtIntel.sightline}</div>
               </div>
               <div className="space-y-1 font-mono-num">
                 <div>
-                  <span className="text-[#8ea2b0]">Escape: </span>
+                  <span className="text-muted">Escape: </span>
                   <span className="text-[#e0e9ef]">{districtIntel.escape}</span>
                 </div>
                 <div>
-                  <span className="text-[#8ea2b0]">Supply: </span>
-                  <span className="text-[#7cc6e8]">{districtIntel.shop}</span>
+                  <span className="text-muted">Supply: </span>
+                  <span className="text-info">{districtIntel.shop}</span>
                 </div>
                 <div>
-                  <span className="text-[#8ea2b0]">Active: </span>
-                  <span className="text-[#f0b254]">{objectiveCount} Obj</span>
-                  <span className="text-[#8ea2b0]"> · </span>
+                  <span className="text-muted">Active: </span>
+                  <span className="text-gold">{objectiveCount} Obj</span>
+                  <span className="text-muted"> · </span>
                   <span className="text-[#ef6c57]">{hostileCount} Hostile</span>
                 </div>
               </div>
@@ -1082,8 +1082,8 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
             {viewMode === 'radar' ? (
               <div className="p-3 rounded-xl border border-white/10 bg-[#172028] flex flex-col gap-2.5 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="font-display text-sm font-bold text-[#f6f3ed]">Legend &amp; GPS Directory</div>
-                  <span className="text-[10px] font-mono-num text-[#9ab0be]">{filteredBlips.length} blips</span>
+                  <div className="font-display text-sm font-bold text-text">Legend &amp; GPS Directory</div>
+                  <span className="text-[10px] font-mono-num text-muted">{filteredBlips.length} blips</span>
                 </div>
 
                 <div className="flex flex-wrap gap-1 text-[11px]">
@@ -1100,7 +1100,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                       type="button"
                       onClick={() => setBlipFilter(tab.id)}
                       className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
-                        blipFilter === tab.id ? 'bg-[#e89b3c] text-[#11171c]' : 'bg-white/8 text-[#b4c4ce]'
+                        blipFilter === tab.id ? 'bg-brand text-ink' : 'bg-white/8 text-[#b4c4ce]'
                       }`}
                     >
                       {tab.label}
@@ -1110,7 +1110,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
 
                 <div className="max-h-[340px] overflow-y-auto alpine-scroll space-y-1.5 pr-1">
                   {filteredBlips.length === 0 ? (
-                    <div className="text-xs text-[#8ea2b0] py-4 text-center">No blips in this filter.</div>
+                    <div className="text-xs text-muted py-4 text-center">No blips in this filter.</div>
                   ) : (
                     filteredBlips.map((b) => {
                       const isPinned =
@@ -1127,7 +1127,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                           }`}
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[#f5f2eb] truncate">
+                            <div className="text-xs font-semibold text-text truncate">
                               {b.kind === 'landmark'
                                 ? '📍 '
                                 : b.kind === 'objective'
@@ -1137,12 +1137,12 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                                     : '🚨 '}
                               {b.label}
                             </div>
-                            <div className="text-[10px] font-mono-num text-[#9ab0be]">
+                            <div className="text-[10px] font-mono-num text-muted">
                               {gridCoord(b.x, b.z, hud.worldRadius)} · {quadrantOf(hud.mapId, b.x, b.z)} ·{' '}
                               {bearingLabel(b.x - hud.playerX, b.z - hud.playerZ)}
                             </div>
                           </div>
-                          <span className="text-[11px] font-mono-num text-[#e89b3c] shrink-0">
+                          <span className="text-[11px] font-mono-num text-brand shrink-0">
                             {b.dist}m
                           </span>
                         </button>
@@ -1153,7 +1153,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
 
                 {/* Quick Sector Fast Travel Bar */}
                 <div className="pt-2 border-t border-white/10">
-                  <div className="text-[10px] text-[#9ab0be] uppercase font-semibold mb-1.5">
+                  <div className="text-[10px] text-muted uppercase font-semibold mb-1.5">
                     Fast Travel Sectors
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -1168,7 +1168,7 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                         }}
                         className={`px-2 py-1.5 rounded text-[11px] font-semibold truncate text-left cursor-pointer ${
                           m.id === hud.mapId
-                            ? 'bg-[#e89b3c]/20 text-[#f5d29c] border border-[#e89b3c]/50 cursor-default'
+                            ? 'bg-brand/20 text-[#f5d29c] border border-brand/50 cursor-default'
                             : 'bg-white/8 hover:bg-white/15 text-[#dbe4eb]'
                         }`}
                       >
@@ -1189,19 +1189,19 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                       onClick={() => setFocusedSector(m.id)}
                       className={`p-3.5 rounded-xl border flex flex-col justify-between cursor-pointer ${
                         isCurrent
-                          ? 'border-[#e89b3c]/70 bg-[#1a242c]'
+                          ? 'border-brand/70 bg-raised'
                           : isFocused
-                            ? 'border-[#7cc6e8]/55 bg-[#19232b]'
+                            ? 'border-info/55 bg-[#19232b]'
                             : 'border-white/10 bg-[#172028]'
                       }`}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
-                          <h4 className="font-display text-sm font-bold text-[#f6f3ed]">{m.name}</h4>
-                          <span className="text-[10px] font-mono-num text-[#9cb0be] shrink-0">{m.elevation}</span>
+                          <h4 className="font-display text-sm font-bold text-text">{m.name}</h4>
+                          <span className="text-[10px] font-mono-num text-muted shrink-0">{m.elevation}</span>
                         </div>
                         <div className="text-[11px] text-[#d9b682] mt-0.5">{m.region}</div>
-                        <p className="text-[11px] text-[#b5c2cb] mt-1.5 leading-relaxed">{m.description}</p>
+                        <p className="text-[11px] text-soft mt-1.5 leading-relaxed">{m.description}</p>
                       </div>
                       <button
                         type="button"
@@ -1213,8 +1213,8 @@ export const CalgaryMapModal: React.FC<CalgaryMapModalProps> = ({
                         }}
                         className={`mt-3 w-full py-1.5 rounded-lg text-xs font-semibold ${
                           isCurrent
-                            ? 'bg-white/10 text-[#9cb0be] cursor-default'
-                            : 'bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] cursor-pointer'
+                            ? 'bg-white/10 text-muted cursor-default'
+                            : 'bg-brand hover:bg-gold text-ink cursor-pointer'
                         }`}
                       >
                         {isCurrent ? 'Current Sector' : 'Travel Here'}

@@ -169,15 +169,12 @@ The full list is in the game: press `H`, or use **Controls** on the title screen
 
 Touch controls auto-enable on touch/mobile viewports (`(pointer: coarse)`, mobile UA, or `innerWidth <= 900`) and can be toggled anytime via **`🎮 Touch Pad`** inside the **403 Phone** app drawer.
 
-- **Walking On Foot**:
-  - **Left Analog Joystick** (`112×112px`, deadzone `0.08`, pointer capture, auto-centers on release)
-  - **Right Action Cluster**: `🏃 Run`, `💨 Roll` (dodge), `🔄` Reload, `🔥` Fire
-  - **Quick Weapon Swap**: Tap the bottom-left weapon readout (`⇄`) to cycle owned firearms without opening the garage
-- **Driving**:
-  - **Left Slide-Friendly Steering Pad** (`◀` / `▶`) — supports dragging your thumb left ↔ right smoothly via pointer capture
-  - **Right Pedals & Action Row**: `▲` Gas, `▼` Brake/Reverse, `Drift` (handbrake), `N2O` (boost), `🔥` Turret Fire
+- **Two analog sticks** (`src/components/Stick.tsx`), 112–136px, with a touch area 16px wider than the ring
+- **Driving**: the left stick steers, and pushing further turns harder. The right stick is gas (up) and brake or reverse (down); pushing it sideways drifts, so one thumb can do both. Buttons: turret, `Drift`, `N2O` (filled to the nitro left)
+- **On foot**: the left stick walks and the right stick turns and aims. Buttons: Reload, `Roll`, `Run`, Fire. Tap the weapon name at the top left for the next weapon
+- Speed, health, Silver, get in/out, camera and the ☰ menu sit at the top (`src/components/MobileHud.tsx`), because in-app browsers cover the bottom edge with their own bar
+- PC keeps its own layout (`src/components/Hud.tsx`). Colours, sizes and rules for both are in [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)
 - Viewport hardened in `index.html`: `maximum-scale=1.0, user-scalable=no, viewport-fit=cover`, `mobile-web-app-capable`, `apple-mobile-web-app-capable`, `touch-none overscroll-none`, and `theme-color="#11171c"`.
-- Bottom-left contextual prompts automatically shift upward when the touch pad is active so nothing overlaps on `390px` phone screens.
 
 ### Desktop Keyboard & Mouse
 
@@ -364,8 +361,8 @@ Press **`P`** (or tap the camera button in the **403 Phone** drawer) to enter **
 
 ## Phone-First HUD & Standalone Persistence
 
-- Slim **403 Phone** drawer (`src/components/Hud.tsx`) with emoji-based app launcher (`Car/Walk`, `Camera`, `Garage`, `Map`, `Photo`, `Touch Pad`, `Mute`, `GitHub Sync`, `Pause`).
-- Non-blocking top coverage pull-down showing saved segment progress (`577/601`) and live wanted stars.
+- Slim **403 Phone** drawer (`src/components/PhoneMenu.tsx`) with emoji-based app launcher (`Car/Walk`, `Camera`, `Garage`, `Map`, `Photo`, `Touch Pad`, `Mute`, `GitHub Sync`, `Pause`).
+- On PC, a non-blocking top coverage pull-down showing saved segment progress (`577/601`) and live wanted stars.
 - Zoomable/draggable minimap showing roads, river bands, landmarks, objectives, hostiles, and player heading.
 - Automatic `localStorage` persistence for cash (Silver), Rep, owned/equipped vehicles & paint, weapons, Teflon Armour, upgrades, map, Lua scripts, custom waypoints, and optional Base Sepolia contract addresses.
 - **Export / Import JSON save** inside the Pause menu (`Esc`).
@@ -389,8 +386,12 @@ Press **`P`** (or tap the camera button in the **403 Phone** drawer) to enter **
 │   ├── components/
 │   │   ├── CalgaryMapModal.tsx       # GTA-style Tactical GPS Map & Offline World Atlas
 │   │   ├── GarageModal.tsx           # Vehicles, Upgrades, Weapons, Jobs, Ops, Lua & Contract Verifier
-│   │   ├── Hud.tsx                   # Phone-first HUD, coverage pull-down, minimap & quick weapon swap
-│   │   ├── MobileControls.tsx        # Android multi-touch walking joystick & slide-friendly driving arrows
+│   │   ├── Hud.tsx                   # PC HUD: coverage pull-down, minimap & quick weapon swap
+│   │   ├── MiniMap.tsx               # Live street map, shared by both HUDs
+│   │   ├── MobileControls.tsx        # Two-stick touch controls and action buttons
+│   │   ├── MobileHud.tsx             # Touch-screen HUD
+│   │   ├── PhoneMenu.tsx             # 403 Phone menu, shared by both HUDs
+│   │   ├── Stick.tsx                 # Analog thumb stick
 │   │   ├── PauseModal.tsx            # Controls reference, JSON save export/import & settings
 │   │   ├── PhotoModeOverlay.tsx      # Cinematic Photo Mode UI & PNG export
 │   │   └── TitleScreen.tsx           # Cover-art landing page

@@ -108,7 +108,7 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
           <div className="absolute left-0 right-0 top-1/3 h-px bg-white/25" />
           <div className="absolute left-0 right-0 top-2/3 h-px bg-white/25" />
           {/* Subtle center autofocus reticle */}
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 border border-[#e89b3c]/70 rounded-sm" />
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 border border-brand/70 rounded-sm" />
         </div>
       )}
 
@@ -123,17 +123,17 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
           <button
             type="button"
             onClick={onExit}
-            className="px-3 py-2 rounded-lg border border-white/15 text-xs font-semibold text-[#f3efe8] hover:bg-[#1e2831] cursor-pointer whitespace-nowrap"
+            className="px-3 py-2 rounded-lg border border-white/15 text-xs font-semibold text-text hover:bg-[#1e2831] cursor-pointer whitespace-nowrap"
             style={{ backgroundColor: 'rgba(15, 21, 26, 0.90)' }}
           >
             ← Exit [P]
           </button>
           {settings.showUi && (
             <div
-              className="hidden sm:flex items-center gap-2.5 px-3 py-2 rounded-lg border border-white/12 text-[11px] font-mono-num text-[#d5dee4]"
+              className="hidden sm:flex items-center gap-2.5 px-3 py-2 rounded-lg border border-white/12 text-[11px] font-mono-num text-soft"
               style={{ backgroundColor: 'rgba(15, 21, 26, 0.88)' }}
             >
-              <span className="text-[#e89b3c] font-bold">PHOTO</span>
+              <span className="text-brand font-bold">PHOTO</span>
               <span>{approxMm}mm</span>
               <span>·</span>
               <span>f/{approxFStop}</span>
@@ -157,7 +157,7 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
           <button
             type="button"
             onClick={handleSnap}
-            className="px-3.5 py-2 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] text-[#11171c] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+            className="px-3.5 py-2 rounded-lg bg-brand hover:bg-gold text-ink text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
             title="Capture PNG Screenshot (Space)"
           >
             📷 Capture
@@ -182,14 +182,14 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
               <button
                 type="button"
                 onClick={() => triggerDownload(lastShotUrl)}
-                className="text-[#e89b3c] font-semibold hover:underline cursor-pointer"
+                className="text-brand font-semibold hover:underline cursor-pointer"
               >
                 Save
               </button>
               <button
                 type="button"
                 onClick={() => setLastShotUrl(null)}
-                className="text-[#9cb0be] hover:text-white cursor-pointer"
+                className="text-muted hover:text-white cursor-pointer"
                 aria-label="Dismiss preview"
               >
                 ✕
@@ -230,8 +230,8 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                       onClick={() => setActiveTab(tab.id)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                         activeTab === tab.id
-                          ? 'bg-[#e89b3c] text-[#11171c]'
-                          : 'bg-white/6 text-[#b8c6d0] hover:bg-white/12 hover:text-white'
+                          ? 'bg-brand text-ink'
+                          : 'bg-white/6 text-soft hover:bg-white/12 hover:text-white'
                       }`}
                     >
                       {tab.label}
@@ -287,8 +287,8 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                         onClick={() => update('filter', preset.id)}
                         className={`px-3 py-2 rounded-lg border text-xs font-semibold flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                           selected
-                            ? 'border-[#e89b3c] bg-white/12 text-white'
-                            : 'border-white/10 bg-white/4 text-[#c2cfd8] hover:bg-white/8'
+                            ? 'border-brand bg-white/12 text-white'
+                            : 'border-white/10 bg-white/4 text-soft hover:bg-white/8'
                         }`}
                       >
                         <span
@@ -313,8 +313,8 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                         onClick={() => update('dofEnabled', !settings.dofEnabled)}
                         className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
                           settings.dofEnabled
-                            ? 'bg-[#e89b3c] text-[#11171c]'
-                            : 'bg-white/10 text-[#b8c6d0]'
+                            ? 'bg-brand text-ink'
+                            : 'bg-white/10 text-soft'
                         }`}
                       >
                         {settings.dofEnabled ? 'ON' : 'OFF'}
@@ -327,9 +327,9 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                       value={settings.aperture}
                       disabled={!settings.dofEnabled}
                       onChange={(e) => update('aperture', Number(e.target.value))}
-                      className="w-full accent-[#e89b3c] cursor-pointer disabled:opacity-40"
+                      className="w-full accent-brand cursor-pointer disabled:opacity-40"
                     />
-                    <div className="text-[10px] font-mono-num text-[#9cb0be] flex justify-between">
+                    <div className="text-[10px] font-mono-num text-muted flex justify-between">
                       <span>Aperture f/{approxFStop}</span>
                       <span>{settings.aperture}% Blur</span>
                     </div>
@@ -338,7 +338,7 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                   <div className="space-y-1">
                     <div className="flex justify-between">
                       <span className="font-semibold">Focus Distance</span>
-                      <span className="font-mono-num text-[#e89b3c]">{settings.focusDistance.toFixed(1)}m</span>
+                      <span className="font-mono-num text-brand">{settings.focusDistance.toFixed(1)}m</span>
                     </div>
                     <input
                       type="range"
@@ -347,9 +347,9 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                       step={0.5}
                       value={settings.focusDistance}
                       onChange={(e) => update('focusDistance', Number(e.target.value))}
-                      className="w-full accent-[#e89b3c] cursor-pointer"
+                      className="w-full accent-brand cursor-pointer"
                     />
-                    <div className="text-[10px] text-[#9cb0be]">
+                    <div className="text-[10px] text-muted">
                       Tap Focus to snap onto player
                     </div>
                   </div>
@@ -357,7 +357,7 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                   <div className="space-y-1">
                     <div className="flex justify-between">
                       <span className="font-semibold">Lens FOV</span>
-                      <span className="font-mono-num text-[#e89b3c]">{settings.fov}° ({approxMm}mm)</span>
+                      <span className="font-mono-num text-brand">{settings.fov}° ({approxMm}mm)</span>
                     </div>
                     <input
                       type="range"
@@ -365,9 +365,9 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                       max={75}
                       value={settings.fov}
                       onChange={(e) => update('fov', Number(e.target.value))}
-                      className="w-full accent-[#e89b3c] cursor-pointer"
+                      className="w-full accent-brand cursor-pointer"
                     />
-                    <div className="text-[10px] text-[#9cb0be]">
+                    <div className="text-[10px] text-muted">
                       Lower FOV = telephoto compression
                     </div>
                   </div>
@@ -380,7 +380,7 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                   <div className="sm:col-span-3 space-y-1">
                     <div className="flex justify-between">
                       <span className="font-semibold">Exposure</span>
-                      <span className="font-mono-num text-[#e89b3c]">{settings.exposure.toFixed(2)}</span>
+                      <span className="font-mono-num text-brand">{settings.exposure.toFixed(2)}</span>
                     </div>
                     <input
                       type="range"
@@ -389,14 +389,14 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                       step={0.02}
                       value={settings.exposure}
                       onChange={(e) => update('exposure', Number(e.target.value))}
-                      className="w-full accent-[#e89b3c] cursor-pointer"
+                      className="w-full accent-brand cursor-pointer"
                     />
                   </div>
 
                   <div className="sm:col-span-3 space-y-1">
                     <div className="flex justify-between">
                       <span className="font-semibold">Vignette</span>
-                      <span className="font-mono-num text-[#e89b3c]">{settings.vignette}%</span>
+                      <span className="font-mono-num text-brand">{settings.vignette}%</span>
                     </div>
                     <input
                       type="range"
@@ -404,14 +404,14 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                       max={100}
                       value={settings.vignette}
                       onChange={(e) => update('vignette', Number(e.target.value))}
-                      className="w-full accent-[#e89b3c] cursor-pointer"
+                      className="w-full accent-brand cursor-pointer"
                     />
                   </div>
 
                   <div className="sm:col-span-2 space-y-1">
                     <div className="flex justify-between">
                       <span className="font-semibold">Grain</span>
-                      <span className="font-mono-num text-[#e89b3c]">{settings.grain}%</span>
+                      <span className="font-mono-num text-brand">{settings.grain}%</span>
                     </div>
                     <input
                       type="range"
@@ -419,7 +419,7 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                       max={60}
                       value={settings.grain}
                       onChange={(e) => update('grain', Number(e.target.value))}
-                      className="w-full accent-[#e89b3c] cursor-pointer"
+                      className="w-full accent-brand cursor-pointer"
                     />
                   </div>
 
@@ -429,8 +429,8 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                       onClick={() => update('letterbox', !settings.letterbox)}
                       className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
                         settings.letterbox
-                          ? 'bg-[#e89b3c] text-[#11171c]'
-                          : 'bg-white/8 text-[#c2cfd8] hover:bg-white/14'
+                          ? 'bg-brand text-ink'
+                          : 'bg-white/8 text-soft hover:bg-white/14'
                       }`}
                     >
                       2.39:1 Bars
@@ -440,8 +440,8 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                       onClick={() => update('showGrid', !settings.showGrid)}
                       className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
                         settings.showGrid
-                          ? 'bg-[#e89b3c] text-[#11171c]'
-                          : 'bg-white/8 text-[#c2cfd8] hover:bg-white/14'
+                          ? 'bg-brand text-ink'
+                          : 'bg-white/8 text-soft hover:bg-white/14'
                       }`}
                     >
                       ⊞ Grid
@@ -451,8 +451,8 @@ export const PhotoModeOverlay: React.FC<PhotoModeOverlayProps> = ({
                       onClick={() => update('frozen', !settings.frozen)}
                       className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
                         settings.frozen
-                          ? 'bg-[#5ec8f2] text-[#11171c]'
-                          : 'bg-white/8 text-[#c2cfd8] hover:bg-white/14'
+                          ? 'bg-info text-ink'
+                          : 'bg-white/8 text-soft hover:bg-white/14'
                       }`}
                     >
                       {settings.frozen ? '❄️ Frozen' : '▶ Live FX'}

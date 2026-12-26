@@ -292,26 +292,31 @@ function tiled(source: THREE.Texture, repeat: number): THREE.Texture {
   return t;
 }
 
-/** Spruce: drooping tiers with ragged edges, lighter at the tips. */
+/** Spruce: eight rounded, drooping tiers, dark near the trunk and lighter at the branch tips. */
 function spruceTree(): THREE.BufferGeometry {
-  const parts = [cylinder(0.1, 0.2, 1.6, 6, 0.8, 0x4a3a2e)];
-  for (let t = 0; t < 7; t++) {
-    const [r, y] = [1.75 * (1 - t / 7.6), 1.5 + t * 0.82];
-    const g = new THREE.ConeGeometry(r, 1.55, 14, 1, true).toNonIndexed();
+  const parts = [cylinder(0.1, 0.2, 1.6, 8, 0.8, 0x4a3a2e)];
+  const SIDES = 24;
+  const [deep, mid, tip] = [C(0x23392a), C(0x34543a), C(0x67884f)];
+  for (let t = 0; t < 8; t++) {
+    const [r, y] = [1.8 * (1 - t / 8.7), 1.45 + t * 0.72];
+    // Two rings down the side, so each tier bows out a little before its tips droop
+    const g = new THREE.ConeGeometry(r, 1.5, SIDES, 2, true);
     const p = g.getAttribute('position');
     const color = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
-      const rim = p.getY(i) < 0;
-      const k = Math.round(((Math.atan2(p.getX(i), p.getZ(i)) + Math.PI) / (Math.PI * 2)) * 14) % 14;
-      const wide = rim ? (k % 2 ? 0.62 : 1 + ((k * 7 + t * 3) % 5) * 0.05) : 1;
-      p.setXYZ(i, p.getX(i) * wide, p.getY(i) + y + (rim && !(k % 2) ? -0.22 : 0), p.getZ(i) * wide);
-      const c = C(rim && !(k % 2) ? 0x5f7d4c : rim ? 0x2c4531 : 0x36543a);
+      const h = (p.getY(i) + 0.75) / 1.5; // 0 at the rim, 1 at the top
+      const a = Math.atan2(p.getX(i), p.getZ(i));
+      // Every other branch reaches out and hangs lower; the amount varies around the tree and from tier to tier
+      const reach = Math.max(0, Math.cos(a * (SIDES / 2))) * (0.75 + 0.25 * Math.sin(a * 5 + t * 2.3));
+      const out = h === 0 ? 1 + 0.12 * reach : h < 0.9 ? 1.06 : 1;
+      p.setXYZ(i, p.getX(i) * out, p.getY(i) + y - (h === 0 ? 0.16 * reach : 0), p.getZ(i) * out);
+      const c = h < 0.5 ? mid.clone().lerp(tip, (1 - h * 2) * (0.35 + 0.65 * reach)) : mid.clone().lerp(deep, (h - 0.5) * 2);
       color.set([c.r, c.g, c.b], i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(color, 3));
     g.rotateY(t * 0.9);
     g.computeVertexNormals();
-    parts.push(g);
+    parts.push(g.toNonIndexed());
   }
   return mergeGeometries(parts);
 }
@@ -342,7 +347,7 @@ function leafyTree(dark: number, light: number, lite: boolean): THREE.BufferGeom
   return mergeGeometries(parts);
 }
 
-function propShapes(leaves: [number, number], treesFar: number, lite: boolean): Record<string, { geometry: THREE.BufferGeometry; shadow: boolean; far: number }> {
+function propShapes(leaves: [number, number], treesFar: number, lite: boolean): Record<string, { geometry: THREE.BufferGeometry; shadow: boolean; far: number; smooth?: boolean }> {
   return {
     lamp: { geometry: mergeGeometries([cylinder(0.07, 0.11, 7.4, 5, 3.7, 0x3f464c), box(0.12, 0.12, 1.7, 0, 7.3, 0.8, 0x3f464c), box(0.32, 0.14, 0.7, 0, 7.24, 1.6, 0xfff1c9)]), shadow: false, far: 420 },
     signal: {
@@ -356,8 +361,8 @@ function propShapes(leaves: [number, number], treesFar: number, lite: boolean): 
       shadow: false,
       far: 320,
     },
-    leafy: { geometry: leafyTree(...leaves, lite), shadow: true, far: treesFar },
-    spruce: { geometry: spruceTree(), shadow: true, far: 900 },
+    leafy: { geometry: leafyTree(...leaves, lite), shadow: true, far: treesFar, smooth: true },
+    spruce: { geometry: spruceTree(), shadow: true, far: 900, smooth: true },
     rail: { geometry: box(0.22, 1, 4.1, 0, 0.5, 0, 0xb9bfc4), shadow: false, far: 700 },
   };
 }
@@ -658,6 +663,8 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
     denim: fade(pbr('denim', 1, { side: THREE.DoubleSide, metalness: 0 })),
   };
   const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, flatShading: true });
+  // Leaves are shaded smoothly; flat shading made the trees look like folded paper
+  const foliage = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
 
   // ---- Ground: one mesh painted back to front, so layers at the same height never flicker ----
   const base = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000), new THREE.MeshStandardMaterial({ color: style.prairie, roughness: 1 }));
@@ -893,7 +900,7 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
       else cells.set(key, [p]);
     }
     for (const [key, cell] of cells) {
-      const mesh = new THREE.InstancedMesh(shape.geometry, plain, cell.length);
+      const mesh = new THREE.InstancedMesh(shape.geometry, shape.smooth ? foliage : plain, cell.length);
       cell.forEach((p, i) => {
         dummy.position.set(p.x, 0, p.z);
         dummy.rotation.y = p.face;

@@ -49,26 +49,27 @@ const KEYS: Section[] = [
 
 const TOUCH: Section[] = [
   { title: 'Driving', rows: [
-    ['Steer: tap, or slide your thumb', '◀ ▶'],
-    ['Gas', '▲'],
-    ['Brake and reverse', '▼'],
-    ['Drift', 'Drift'],
+    ['Steer: further from the middle turns harder', 'Left stick'],
+    ['Gas', 'Right stick up'],
+    ['Brake and reverse', 'Right stick down'],
+    ['Drift', 'Right stick sideways', 'Drift'],
     ['Nitro boost', 'N2O'],
-    ['Fire the roof turret', '🔥'],
-    ['Get out', '🚶 Exit'],
+    ['Fire the roof turret', 'Red button'],
+    ['Get out', 'Get out, top of the screen'],
   ] },
   { title: 'On foot', rows: [
-    ['Walk', 'Left joystick'],
-    ['Sprint', '🏃 Run'],
-    ['Dodge roll', '💨 Roll'],
-    ['Fire', '🔥'],
-    ['Reload', '🔄'],
-    ['Next weapon', 'Weapon name ⇄'],
-    ['Get in your car', '🚗 Enter'],
-    ['Take a car from traffic', '🔑 Jack'],
-    ['Look around in first person', 'Drag the screen'],
+    ['Walk', 'Left stick'],
+    ['Turn and aim', 'Right stick'],
+    ['Sprint', 'Run'],
+    ['Dodge roll', 'Roll'],
+    ['Fire', 'Red button'],
+    ['Reload', '⟳'],
+    ['Next weapon', 'Tap the weapon name'],
+    ['Get in your car', '🚗 Get in your car'],
+    ['Take a car from traffic', '🔑 Take this car'],
+    ['Look around in first person', 'Right stick', 'Drag the screen'],
   ] },
-  { title: 'Phone menu', rows: [
+  { title: 'Menu, ☰ at the top right', rows: [
     ['Change camera', '🎥'],
     ['Photo mode', '📷 Photo'],
     ['Garage and weapons', '🔧 Garage'],
@@ -96,17 +97,17 @@ export function ControlsGuide({ touch, onClose }: { touch: boolean; onClose: () 
   const [view, setView] = useState<'touch' | 'keys'>(touch ? 'touch' : 'keys');
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6" style={{ backgroundColor: 'rgba(8, 12, 16, 0.82)' }}>
-      <div role="dialog" aria-modal="true" aria-label="Controls guide" className="w-full max-w-4xl max-h-[92vh] rounded-xl border border-white/14 bg-[#131a20] flex flex-col overflow-hidden">
+      <div role="dialog" aria-modal="true" aria-label="Controls guide" className="w-full max-w-4xl max-h-[92vh] rounded-xl border border-white/14 bg-panel flex flex-col overflow-hidden">
         <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10">
-          <h2 className="font-display text-lg font-bold text-[#f6f3ed]">Controls guide</h2>
-          <button type="button" autoFocus onClick={onClose} aria-label="Close controls guide" className="min-w-10 min-h-10 rounded-lg bg-white/8 hover:bg-white/14 text-[#c7d3dc] flex items-center justify-center cursor-pointer">
+          <h2 className="font-display text-lg font-bold text-text">Controls guide</h2>
+          <button type="button" autoFocus onClick={onClose} aria-label="Close controls guide" className="min-w-10 min-h-10 rounded-lg bg-white/8 hover:bg-white/14 text-soft flex items-center justify-center cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
         <div className="shrink-0 flex gap-2 px-4 sm:px-6 py-2.5 border-b border-white/8">
           {([['touch', 'Phone'], ['keys', 'Keyboard and mouse']] as const).map(([id, label]) => (
             <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${view === id ? 'bg-[#e89b3c] text-[#11171c]' : 'bg-white/6 text-[#b8c6d0] hover:bg-white/12'}`}>
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${view === id ? 'bg-brand text-ink' : 'bg-white/6 text-soft hover:bg-white/12'}`}>
               {label}
             </button>
           ))}
@@ -114,11 +115,11 @@ export function ControlsGuide({ touch, onClose }: { touch: boolean; onClose: () 
         <div className="flex-1 min-h-0 overflow-y-auto alpine-scroll p-4 sm:p-6 sm:columns-2 gap-8">
           {(view === 'touch' ? TOUCH : [...KEYS, ...SLOTS]).map((s) => (
             <section key={s.title} className="break-inside-avoid mb-5">
-              <h3 className="font-display text-sm font-bold text-[#f0b254] mb-1.5">{s.title}</h3>
+              <h3 className="font-display text-sm font-bold text-gold mb-1.5">{s.title}</h3>
               <dl>
                 {s.rows.map(([does, ...inputs]) => (
                   <div key={does} className="flex items-center justify-between gap-4 py-1.5 border-b border-white/6 text-xs">
-                    <dt className="text-[#c7d3dc]">{does}</dt>
+                    <dt className="text-soft">{does}</dt>
                     <dd className="flex flex-wrap justify-end gap-1 shrink-0 max-w-[55%]">
                       {inputs.map((k) => <kbd key={k} className="px-2 py-0.5 rounded border border-white/18 bg-white/8 font-mono-num text-[11px] text-white whitespace-nowrap">{k}</kbd>)}
                     </dd>
@@ -127,7 +128,7 @@ export function ControlsGuide({ touch, onClose }: { touch: boolean; onClose: () 
               </dl>
             </section>
           ))}
-          {view === 'keys' && <p className="text-xs text-[#9cb0be]">Number keys only pick weapons you own.</p>}
+          {view === 'keys' && <p className="text-xs text-muted">Number keys only pick weapons you own.</p>}
         </div>
       </div>
     </div>

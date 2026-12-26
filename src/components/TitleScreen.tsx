@@ -37,13 +37,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onLogin, 
           className="max-w-sm sm:max-w-md px-4 py-3.5 sm:px-6 sm:py-5 rounded-xl border border-white/18"
           style={{ backgroundColor: 'rgba(13, 18, 23, 0.88)' }}
         >
-          <p className="text-[11px] sm:text-xs font-semibold tracking-wider text-[#e89b3c] uppercase">
+          <p className="text-[11px] sm:text-xs font-semibold tracking-wider text-brand uppercase">
             403 / YYC Edition · Beta
           </p>
-          <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-[#f6f3ed] leading-none mt-1">
+          <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-text leading-none mt-1">
             Grand Theft Calgary
           </h1>
-          <p className="font-display text-base sm:text-lg font-bold text-[#f0b254] leading-tight mt-2.5">Welcome to Freedom</p>
+          <p className="font-display text-base sm:text-lg font-bold text-gold leading-tight mt-2.5">Welcome to Freedom</p>
           <p className="text-xs sm:text-sm text-[#e0e7ec] leading-relaxed mt-1">Beta users are given a Mythic Black Draco.</p>
           <p className="text-xs sm:text-sm text-[#c7d0d6] leading-relaxed mt-1.5 hidden sm:block">
             Beltline to Huntington Hills across all 4 quadrants. Stampede 30-30 included too.
@@ -53,7 +53,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onLogin, 
             <button
               type="button"
               onClick={onStart}
-              className="px-5 py-2.5 sm:px-6 sm:py-3 rounded-lg bg-[#e89b3c] hover:bg-[#f2aa4e] active:scale-[0.98] text-[#11171c] font-display font-bold text-sm tracking-wide transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-5 py-2.5 sm:px-6 sm:py-3 rounded-lg bg-brand hover:bg-gold active:scale-[0.98] text-ink font-display font-bold text-sm tracking-wide transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {hasProgress ? 'Continue Free-Roam' : 'Tap to Start'}
             </button>
@@ -61,7 +61,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onLogin, 
               <button
                 type="button"
                 onClick={() => setLoginOpen(true)}
-                className="px-4 py-2.5 sm:py-3 rounded-lg bg-white/12 hover:bg-white/20 text-[#f6f3ed] font-semibold text-sm cursor-pointer whitespace-nowrap"
+                className="px-4 py-2.5 sm:py-3 rounded-lg bg-white/12 hover:bg-white/20 text-text font-semibold text-sm cursor-pointer whitespace-nowrap"
               >
                 Log in
               </button>
@@ -69,12 +69,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onLogin, 
             <button
               type="button"
               onClick={() => setGuideOpen(true)}
-              className="px-4 py-2.5 sm:py-3 rounded-lg bg-white/12 hover:bg-white/20 text-[#f6f3ed] font-semibold text-sm cursor-pointer whitespace-nowrap"
+              className="px-4 py-2.5 sm:py-3 rounded-lg bg-white/12 hover:bg-white/20 text-text font-semibold text-sm cursor-pointer whitespace-nowrap"
             >
               Controls
             </button>
             {hasProgress && (
-              <div className="text-[11px] sm:text-xs text-[#d5dee4] font-mono-num">
+              <div className="text-[11px] sm:text-xs text-soft font-mono-num">
                 {save.cash.toLocaleString()} Silver · {save.rep} Rep
               </div>
             )}
@@ -86,8 +86,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onLogin, 
           className="hidden sm:block px-3.5 py-2 rounded-lg border border-white/16 text-right font-mono-num text-[11px] text-[#e6ecf0] shrink-0"
           style={{ backgroundColor: 'rgba(13, 18, 23, 0.86)' }}
         >
-          <div className="font-bold text-[#f6f3ed]">Calgary 242/253 · 577/601</div>
-          <div className="text-[#9eb1be]">NW · NE · SW · SE · 96.0%</div>
+          <div className="font-bold text-text">Calgary 242/253 · 577/601</div>
+          <div className="text-muted">NW · NE · SW · SE · 96.0%</div>
         </div>
       </div>
 
@@ -100,7 +100,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, touch, onLogin, 
           className="px-3.5 sm:px-5 py-2 rounded-lg border border-white/12 text-[10px] sm:text-xs text-[#e0e7ec] tracking-wide font-mono-num text-center max-w-full"
           style={{ backgroundColor: 'rgba(13, 18, 23, 0.88)' }}
         >
-          <span className="sm:hidden">Touch Joystick &amp; Arrows Ready · E/V Car · ⇄ Guns · 📱 Phone</span>
+          <span className="sm:hidden">Left stick steers · Right stick gas and brake · ☰ Menu</span>
           <span className="hidden sm:inline">
             WASD Drive/Walk · Space Drift · E/V Exit/Enter Car · C Follow/Hood/Iso · F/Click Fire · R Reload · P Photo · G Garage · M Atlas
           </span>

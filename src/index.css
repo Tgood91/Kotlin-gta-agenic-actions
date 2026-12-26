@@ -1,5 +1,73 @@
 @import "tailwindcss";
 
+/* Design tokens. Use these names in class lists (bg-brand, text-muted) instead of hex codes. See docs/DESIGN_SYSTEM.md */
+@theme {
+  --color-brand: #e89b3c;
+  --color-gold: #f2b24a;
+  --color-ink: #11171c;
+  --color-panel: #131a20;
+  --color-raised: #1c262e;
+  --color-hud: rgb(13 18 23 / 0.8);
+  --color-text: #f6f3ed;
+  --color-soft: #c7d3dc;
+  --color-muted: #9cb0be;
+  --color-info: #5ec8f2;
+  --color-ok: #4ea876;
+  --color-danger: #f0695a;
+  --color-danger-deep: rgb(84 24 18 / 0.85);
+}
+
+/* Phones held sideways */
+@custom-variant short (@media (max-height: 480px));
+
+:root {
+  --stick: clamp(112px, 34vw, 136px);
+  --thumb-gap: 44px;
+}
+@media (max-height: 620px) {
+  :root {
+    --thumb-gap: 24px;
+  }
+}
+@media (max-height: 480px) {
+  :root {
+    --stick: clamp(104px, 34vh, 124px);
+    --thumb-gap: 20px;
+  }
+}
+
+/* Keep clear of notches and home bars */
+.mobile-hud {
+  top: env(safe-area-inset-top);
+  left: env(safe-area-inset-left);
+  right: env(safe-area-inset-right);
+}
+.mobile-controls {
+  bottom: calc(var(--thumb-gap) + env(safe-area-inset-bottom));
+  left: env(safe-area-inset-left);
+  right: env(safe-area-inset-right);
+}
+/* Rubber grip and rim, made with the Airogel texture generator */
+.stick-base {
+  background: url('/assets/ui/stick-base.webp') center / cover;
+  opacity: 0.88;
+}
+.stick-cap {
+  background: url('/assets/ui/stick-cap.webp') center / cover;
+}
+.mobile-middle {
+  top: 236px;
+  bottom: calc(var(--thumb-gap) + var(--stick) + 88px + env(safe-area-inset-bottom));
+}
+@media (max-height: 480px) {
+  .mobile-middle {
+    top: 8px;
+    bottom: calc(var(--thumb-gap) + 76px);
+    left: 170px;
+    right: 230px;
+  }
+}
+
 @layer base {
   html,
   body,

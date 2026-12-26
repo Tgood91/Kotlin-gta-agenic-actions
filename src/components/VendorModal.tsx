@@ -22,7 +22,7 @@ const action = 'shrink-0 min-h-10 px-3 rounded-lg text-xs font-bold cursor-point
 const Row: React.FC<{ title: string; note: string; children: React.ReactNode }> = ({ title, note, children }) => (
   <li className="flex items-center justify-between gap-3 py-2.5 border-t border-white/10">
     <div className="min-w-0">
-      <div className="text-sm font-bold text-[#f6f3ed]">{title}</div>
+      <div className="text-sm font-bold text-text">{title}</div>
       <div className="text-xs text-[#a9bac6] leading-snug">{note}</div>
     </div>
     <div className="flex gap-1.5">{children}</div>
@@ -49,7 +49,7 @@ export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxH
       >
         <div className="flex items-start justify-between gap-3 pb-3">
           <div>
-            <h2 className="text-lg font-extrabold text-[#f6f3ed]">
+            <h2 className="text-lg font-extrabold text-text">
               {vendor.icon} {vendor.name}
             </h2>
             <p className="text-xs text-[#c2d1dc]">{vendor.pitch}</p>
@@ -67,7 +67,7 @@ export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxH
         <ul>
           {jobOffers(city, vendor.kind).map((job) => (
             <Row key={job.id} title={job.title} note={job.about}>
-              <button type="button" className={`${action} bg-[#f5b041] text-[#11171c]`} onClick={() => begin(() => onStartCityJob(job.id, vendor.id))}>
+              <button type="button" className={`${action} bg-gold text-ink`} onClick={() => begin(() => onStartCityJob(job.id, vendor.id))}>
                 Start
               </button>
             </Row>
@@ -91,7 +91,7 @@ export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxH
                   <button type="button" className={`${action} bg-white/12 text-white`} disabled={save.cash < price.buy || carried >= STREET_CARRY_LIMIT} onClick={() => onTrade(vendor.id, good, true)}>
                     Buy {price.buy}
                   </button>
-                  <button type="button" className={`${action} bg-[#4ea876] text-[#0d1217]`} disabled={!owned} onClick={() => onTrade(vendor.id, good, false)}>
+                  <button type="button" className={`${action} bg-ok text-[#0d1217]`} disabled={!owned} onClick={() => onTrade(vendor.id, good, false)}>
                     Sell {price.sell}
                   </button>
                 </Row>
@@ -102,7 +102,7 @@ export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxH
             <>
               {OPS.filter((o) => o.mapId === save.currentMap).map((op) => (
                 <Row key={op.id} title={op.title} note={`${op.description} Pays ${op.rewardCash.toLocaleString()} Silver.`}>
-                  <button type="button" className={`${action} bg-[#f5b041] text-[#11171c]`} disabled={save.rep < op.repRequired} onClick={() => begin(() => onStartOp(op.id))}>
+                  <button type="button" className={`${action} bg-gold text-ink`} disabled={save.rep < op.repRequired} onClick={() => begin(() => onStartOp(op.id))}>
                     {save.rep < op.repRequired ? `${op.repRequired} Rep` : 'Start'}
                   </button>
                 </Row>

@@ -239,6 +239,7 @@ export class ChinookGameEngine {
   }
   // First person
   private aimPitch = 0;
+  private sizeWatch: ResizeObserver;
   private aiming = false;
   private aimBlend = 0;
   private recoil = 0;
@@ -248,10 +249,20 @@ export class ChinookGameEngine {
   private readonly viewCamera = new THREE.PerspectiveCamera(50, 1, 0.02, 6);
   private viewModel: { id: OnFootWeaponId; group: THREE.Group; muzzle: THREE.Object3D } | null = null;
   private readonly scopeView = new THREE.Group();
-  private readonly muzzleFlash = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.035, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
-  );
+  /** First-person muzzle flash: one soft glow facing the shooter and two along the barrel. Texture made with the Airogel generator. */
+  private readonly muzzleFlash = (() => {
+    const flash = new THREE.Group();
+    const map = new THREE.TextureLoader().load('/assets/fx/muzzle-flash.webp');
+    map.colorSpace = THREE.SRGBColorSpace;
+    const glow = new THREE.MeshBasicMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    flash.add(new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.12), glow));
+    for (const turn of [0, Math.PI / 2]) {
+      const plume = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.17).rotateX(-Math.PI / 2).translate(0, 0, -0.065), glow);
+      plume.rotation.z = turn;
+      flash.add(plume);
+    }
+    return flash;
+  })();
   // Shared by every tracer, spark and skid mark of a colour, so firing allocates no materials
   private readonly flatMats = new Map<number, THREE.MeshBasicMaterial>();
   private readonly skidMat = new THREE.MeshBasicMaterial({ color: 0x161b20, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -330,6 +341,8 @@ export class ChinookGameEngine {
   private virtualSprint = false;
   private virtualDodgeRequested = false;
   private virtualFire = false;
+  private virtualLookX = 0; // -1 left .. +1 right
+  private virtualLookY = 0; // -1 down .. +1 up
 
   // Dynamic gameplay entities
   private projectiles: Projectile[] = [];
@@ -500,6 +513,9 @@ export class ChinookGameEngine {
 
     // Event bindings
     window.addEventListener('resize', this.handleResize);
+    // In-app browsers slide their bars in and out without a window resize
+    this.sizeWatch = new ResizeObserver(this.handleResize);
+    this.sizeWatch.observe(container);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
@@ -733,6 +749,12 @@ export class ChinookGameEngine {
     }
   }
 
+  /** Right stick on foot: turns the player, and tilts the view in first person. */
+  public setVirtualLook(x: number, y: number): void {
+    this.virtualLookX = Math.max(-1, Math.min(1, x));
+    this.virtualLookY = Math.max(-1, Math.min(1, y));
+  }
+
   public setVirtualFire(active: boolean): void {
     if (active) this.audio.unlock();
     this.virtualFire = active;
@@ -757,6 +779,8 @@ export class ChinookGameEngine {
     this.virtualSprint = false;
     this.virtualDodgeRequested = false;
     this.virtualFire = false;
+    this.virtualLookX = 0;
+    this.virtualLookY = 0;
   }
 
   public setPaused(paused: boolean): void {
@@ -2712,6 +2736,12 @@ export class ChinookGameEngine {
       posLambda = 6.5;
     }
 
+    // A phone held upright sees very little to the sides, so open the view up and lift the player clear of the controls
+    if (this.cameraMode === 'chase' && this.camera.aspect < 0.8) {
+      targetFov *= 1.28;
+      desiredLookY -= this.isOnFoot ? 1.1 : 2.4;
+    }
+
     const posDamp = 1 - Math.exp(-posLambda * dt);
     this.camera.position.x += (desiredCamX - this.camera.position.x) * posDamp;
     this.camera.position.y += (desiredCamY - this.camera.position.y) * posDamp;
@@ -2776,6 +2806,15 @@ export class ChinookGameEngine {
     const forwardInput = Math.abs(kbForward) > 0 ? kbForward : this.virtualMoveY;
     const rightInput = Math.abs(kbRight) > 0 ? kbRight : this.virtualMoveX;
 
+    const lookX = this.virtualLookX;
+    const lookY = this.virtualLookY;
+    const looking = Math.hypot(lookX, lookY) > 0.05;
+    if (looking && this.cameraMode !== 'iso') {
+      const k = (this.aiming ? 0.5 : 1) * dt;
+      this.footHeading -= lookX * 3 * k;
+      if (this.firstPerson) this.aimPitch = Math.max(-1.1, Math.min(1.1, this.aimPitch + lookY * 1.8 * k));
+    }
+
     let moveX = 0;
     let moveZ = 0;
     if (this.cameraMode === 'hood') {
@@ -2788,16 +2827,23 @@ export class ChinookGameEngine {
       moveZ = -cos * forwardInput - sin * step;
     } else if (this.cameraMode !== 'iso') {
       // Turn & walk relative to character facing in Follow & Hood views
-      if (Math.abs(rightInput) > 0.08) {
+      // With a thumb on the right stick that one turns, so the left one sidesteps
+      const step = looking ? rightInput : 0;
+      if (!looking && Math.abs(rightInput) > 0.08) {
         this.footHeading -= rightInput * 3.1 * dt;
       }
-      moveX = -Math.sin(this.footHeading) * forwardInput;
-      moveZ = -Math.cos(this.footHeading) * forwardInput;
+      const [sin, cos] = [Math.sin(this.footHeading), Math.cos(this.footHeading)];
+      moveX = -sin * forwardInput + cos * step;
+      moveZ = -cos * forwardInput - sin * step;
     } else {
       // Screen-aligned isometric WASD / analog joystick directional movement
       moveX = (rightInput - forwardInput) * 0.7071;
       moveZ = (-rightInput - forwardInput) * 0.7071;
     }
+
+    // Overhead view: face where the right stick points
+    const isoLook = looking && this.cameraMode === 'iso';
+    if (isoLook) this.footHeading = Math.atan2(-(lookX - lookY), lookX + lookY);
 
     const rawMag = Math.hypot(moveX, moveZ);
     const analogScale = Math.min(1, rawMag);
@@ -2808,7 +2854,7 @@ export class ChinookGameEngine {
     if (mag > 0.05) {
       moveX /= mag;
       moveZ /= mag;
-      if (this.cameraMode === 'iso') {
+      if (this.cameraMode === 'iso' && !isoLook) {
         const targetYaw = Math.atan2(-moveX, -moveZ);
         let diff = targetYaw - this.footHeading;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -3885,6 +3931,7 @@ export class ChinookGameEngine {
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
+    this.sizeWatch.disconnect();
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);

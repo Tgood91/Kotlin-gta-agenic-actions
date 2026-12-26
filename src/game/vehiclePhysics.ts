@@ -123,14 +123,14 @@ export class VehiclePhysicsController {
     if (input.throttle > 0) {
       if (vForward < -1) {
         // Strong braking from reverse
-        vForward += activeAccel * 2.4 * dt;
+        vForward += activeAccel * 2.4 * input.throttle * dt;
       } else {
         vForward += activeAccel * input.throttle * dt;
       }
     } else if (input.throttle < 0) {
       if (vForward > 1.5) {
         // Responsive braking when moving forward
-        vForward -= activeAccel * 2.5 * dt;
+        vForward += activeAccel * 2.5 * input.throttle * dt;
       } else {
         // Reverse gear (capped at 42% of top speed)
         vForward += activeAccel * 0.65 * input.throttle * dt;
