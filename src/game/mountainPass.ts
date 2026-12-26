@@ -32,7 +32,24 @@ export interface MountainPass {
   half: number;
 }
 
-export function createMountainPass(edgeX: number, gapZ: number): MountainPass {
+/** Close-up ground layers, tiled every few metres, laid over the mountain-scale textures so the ground isn't smeared near the player. */
+export interface GroundLayers {
+  /** Flat ground: meadow. */
+  grass: THREE.Texture;
+  /** Steep or high ground: stony scree. */
+  scree: THREE.Texture;
+  /** Fine bumps, as a tangent-space normal map. */
+  bumps?: THREE.Texture;
+}
+
+const repeat = (t: THREE.Texture) => {
+  const c = t.clone();
+  c.wrapS = c.wrapT = THREE.RepeatWrapping;
+  c.needsUpdate = true;
+  return c;
+};
+
+export function createMountainPass(edgeX: number, gapZ: number, layers: GroundLayers): MountainPass {
   /** The road winds gently and climbs about 120 m, never steeper than 1 in 13. */
   const roadZ = (d: number) => gapZ + 170 * Math.sin(Math.min(d, ROAD_END) / 430) * smooth(0, 350, d);
   const roadY = (d: number) => 120 * smooth(60, 2500, Math.min(d, ROAD_END));
@@ -71,17 +88,65 @@ export function createMountainPass(edgeX: number, gapZ: number): MountainPass {
   }
   ground.setAttribute('snow', new THREE.BufferAttribute(snow, 1));
   ground.computeVertexNormals();
+  // Steep ground is bare rock and scree, whatever its height
+  const n = ground.attributes.normal;
+  const rocky = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) rocky[i] = smooth(0.14, 0.42, 1 - n.getY(i));
+  ground.setAttribute('rocky', new THREE.BufferAttribute(rocky, 1));
   const look = pbr('rockies', 1, { vertexColors: false, normalScale: new THREE.Vector2(0.75, 0.75), metalness: 0 });
   const rock = look.map!;
   look.map = texture('foothills', 'color', 1);
+  // Three layers: the mountain-scale paint, then close-up meadow or scree in its colours, then fine bumps on its normals
+  const [grass, scree] = [repeat(layers.grass), repeat(layers.scree)];
+  const bumps = layers.bumps ? repeat(layers.bumps) : null;
   look.onBeforeCompile = (shader) => {
-    shader.uniforms.snowMap = { value: rock };
+    Object.assign(shader.uniforms, { snowMap: { value: rock }, grassMap: { value: grass }, screeMap: { value: scree }, bumpDetail: { value: bumps } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float snow;\nvarying float vSnow;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow;');
+      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float rocky;\nvarying float vSnow;\nvarying float vRocky;\nvarying vec3 vGround;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow;\nvRocky = rocky;\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D snowMap;\nvarying float vSnow;')
-      .replace('#include <map_fragment>', 'diffuseColor *= mix(texture2D(map, vMapUv), texture2D(snowMap, vMapUv), vSnow);');
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform sampler2D snowMap;
+uniform sampler2D grassMap;
+uniform sampler2D screeMap;
+${bumps ? 'uniform sampler2D bumpDetail;' : ''}
+varying float vSnow;
+varying float vRocky;
+varying vec3 vGround;`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `// 1. Mountain scale: green foothills, giving way to snowy rock up high and on steep faces
+vec4 macro = mix(texture2D(map, vMapUv), texture2D(snowMap, vMapUv), max(vSnow, vRocky * 0.85));
+// 2. Close up: meadow on the flat, scree on the steep, every 9 m
+vec2 fineUv = vec2(vGround.x, -vGround.z) / 9.0;
+float stony = max(vRocky, vSnow);
+vec3 fine = mix(texture2D(grassMap, fineUv).rgb, texture2D(screeMap, fineUv * 0.7 + 0.37).rgb, stony);
+vec3 fineAverage = mix(texture2D(grassMap, fineUv, 9.0).rgb, texture2D(screeMap, fineUv * 0.7 + 0.37, 9.0).rgb, stony);
+const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+float nearby = 1.0 - smoothstep(25.0, 240.0, length(vViewPosition));
+// Its grain in the mountain's colours, and near the player some of its own colour too
+vec3 grain = macro.rgb * clamp(dot(fine, LUMA) / max(dot(fineAverage, LUMA), 0.02), 0.55, 1.6);
+diffuseColor.rgb *= mix(macro.rgb, mix(grain, fine * dot(macro.rgb, LUMA) / max(dot(fineAverage, LUMA), 0.02), 0.35), nearby);
+diffuseColor.a *= macro.a;`,
+      );
+    // 3. Fine bumps, blended with the mountain's own normals
+    if (bumps) {
+      // The chunk is filled in after this hook, so put in our own copy of it, changed
+      const LINE = 'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;';
+      if (!THREE.ShaderChunk.normal_fragment_maps.includes(LINE)) return;
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_maps>',
+        THREE.ShaderChunk.normal_fragment_maps.replace(
+        LINE,
+        `vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+vec3 fineN = texture2D( bumpDetail, vec2(vGround.x, -vGround.z) / 6.0 ).xyz * 2.0 - 1.0;
+mapN = normalize( vec3( mapN.xy + fineN.xy * ( 0.3 + 0.7 * nearby ), mapN.z * fineN.z ) );`,
+        ),
+      );
+    }
   };
   look.customProgramCacheKey = () => 'mountain-pass';
   const land = new THREE.Mesh(ground, look);

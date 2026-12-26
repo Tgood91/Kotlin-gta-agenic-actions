@@ -949,7 +949,10 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
 
   // ---- Edge of the map: a low barrier, then prairie and mountains, or wooded hills ----
   // In Calgary, Bow Trail runs on through a gap in the west wall and up into the Rockies
-  const pass = city.id === 'downtown_calgary' ? createMountainPass(minX, PASS_Z) : null;
+  const pass =
+    city.id === 'downtown_calgary'
+      ? createMountainPass(minX, PASS_Z, { grass: textures.groundAlpine, scree: textures.groundPass, bumps: textures.terrainLayers?.groundErosionNormal })
+      : null;
   city.annex = pass && { gapZ: PASS_Z, gapHalf: PASS_GAP, depth: pass.depth, half: pass.half };
   const [gapLo, gapHi] = pass ? [PASS_Z - PASS_GAP, PASS_Z + PASS_GAP] : [midZ, midZ];
   const barrier = new THREE.Mesh(
