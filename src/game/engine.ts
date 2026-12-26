@@ -1266,7 +1266,7 @@ export class ChinookGameEngine {
 
   private pointBeacon(x: number, z: number): void {
     this.objectiveBeacon.visible = true;
-    this.objectiveBeacon.position.set(x, 0, z);
+    this.objectiveBeacon.position.set(x, this.groundAt(x, z), z);
     this.routeTimer = 0;
   }
 
@@ -3612,10 +3612,7 @@ export class ChinookGameEngine {
 
     const px = this.getActivePlayerX();
     const pz = this.getActivePlayerZ();
-    const garageDist = Math.hypot(
-      px - this.builtMap.garagePos[0],
-      pz - this.builtMap.garagePos[1],
-    );
+    const garageDist = this.garageDistance(px, pz);
     const nearGarage = garageDist < 12;
     const vendor = this.nearVendor();
     const nearVehicle = this.isOnFoot && Math.hypot(this.footX - this.physics.x, this.footZ - this.physics.z) <= 8.8;
@@ -3973,7 +3970,12 @@ export class ChinookGameEngine {
   };
 
   private isNearGarage(): boolean {
-    return Math.hypot(this.physics.x - this.builtMap.garagePos[0], this.physics.z - this.builtMap.garagePos[1]) < 13;
+    return this.garageDistance(this.physics.x, this.physics.z) < 13;
+  }
+
+  /** Distance to the nearest garage door. */
+  private garageDistance(x: number, z: number): number {
+    return Math.min(...[this.builtMap.garagePos, ...(this.builtMap.garages ?? [])].map(([gx, gz]) => Math.hypot(x - gx, z - gz)));
   }
 
   public dispose(): void {

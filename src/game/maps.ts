@@ -65,6 +65,8 @@ export interface BuiltCalgaryMap {
   patrolLoop: Array<[number, number]>;
   landmarks: MapLandmark[];
   garagePos: [number, number];
+  /** Other garages, by the point in front of each door. */
+  garages?: Array<[number, number]>;
   spawnPos: [number, number];
   worldRadius: number;
   /** Real-street maps: collision, routing and vendors come from here instead of the box and band lists. */

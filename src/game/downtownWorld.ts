@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clearRockies, createRockies } from './rockies';
-import { createMountainPass, PASS_GAP } from './mountainPass';
+import { createMountainPass, mountainVendorSpots, PASS_GAP } from './mountainPass';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CityVendor, cityVendors } from './cityJobs';
 import { CityBuilding, CityId, Downtown, getCity, inRing, Point } from './downtown';
@@ -531,7 +531,34 @@ function vendorModel(v: CityVendor, textures: ProceduralTextureSet, plain: THREE
   const stripes = (z: number, y: number, w: number) => {
     for (let i = 0; i < 6; i++) fabric.push(box(w / 6, 0.12, 1.7, -w / 2 + (w / 6) * (i + 0.5), y, z, i % 2 ? 0xf3ede2 : v.color));
   };
-  if (v.kind === 'food') {
+  if (v.look === 'diner') {
+    // A roadside diner: a long box with a chrome band, a wall of windows and a tall sign out front
+    signY = 6.4;
+    signZ = 4.2;
+    signW = 8;
+    parts.push(
+      box(12, 4, 7, 0, 2, 0, 0xf1ece2),
+      box(12.3, 0.6, 7.3, 0, 0.3, 0, v.color),
+      box(12.2, 0.3, 7.2, 0, 2.05, 0, 0xc8ced2),
+      box(12.8, 0.35, 7.8, 0, 4.15, 0, 0x5d6468),
+      box(8.4, 1.4, 0.1, -1.4, 2.9, 3.52, 0x2a3036),
+      box(1.5, 2.7, 0.12, 4.5, 1.35, 3.53, 0x6b4527),
+      box(0.25, 6.2, 0.25, -4.5, 3.1, 4.2, 0xaab3b9),
+      box(0.25, 6.2, 0.25, 4.5, 3.1, 4.2, 0xaab3b9),
+    );
+  } else if (v.look === 'underground') {
+    // Steps down to a cellar door: a squat concrete head-house, a dark doorway and a strip of purple light
+    signY = 3.1;
+    signZ = 1.95;
+    signW = 4.2;
+    parts.push(
+      box(4.2, 2.6, 3.6, 0, 1.3, 0, 0x8d8f8c),
+      box(4.5, 0.25, 3.9, 0, 2.7, 0, 0x5d6468),
+      box(1.5, 2.1, 0.1, 0, 1.05, 1.81, 0x0b0a0d),
+      box(1.9, 0.12, 0.12, 0, 2.2, 1.86, 0xb04cff),
+      paint(new THREE.BoxGeometry(1.5, 0.08, 1.6).rotateX(-0.5).translate(0, 0.35, 2.55), 0x3a3d40),
+    );
+  } else if (v.kind === 'food') {
     parts.push(box(5, 2.3, 2.4, 0, 1.55, 0, 0xf1ece2), box(5, 0.5, 2.44, 0, 0.75, 0, v.color), box(3, 1, 0.1, -0.4, 1.95, 1.2, 0x2a3036), box(3.2, 0.1, 0.6, -0.4, 1.4, 1.45, 0xc8ced2));
     for (const x of [-1.7, 1.7]) for (const z of [-1, 1]) parts.push(paint(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 10).rotateX(Math.PI / 2).translate(x, 0.4, z), 0x1c2024));
     stripes(1.95, 2.7, 3.4);
@@ -920,6 +947,15 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
     }
   }
 
+  // ---- Calgary's highway west: Bow Trail runs on through a gap in the west wall, out to the mountains ----
+  const pass =
+    city.id === 'downtown_calgary'
+      ? createMountainPass(minX, PASS_Z, { grass: textures.groundAlpine, scree: textures.groundPass, bumps: textures.terrainLayers?.groundErosionNormal })
+      : null;
+  city.annex = pass && { gapZ: PASS_Z, gapHalf: PASS_GAP, clamp: pass.clamp };
+  const ground = pass ? pass.groundAt : () => 0;
+  if (pass && !city.vendors.some((v) => v.name === 'Pass Freight')) city.vendors.push(...mountainVendorSpots(minX, PASS_Z));
+
   // ---- Vendors and the garage ----
   const vendors = cityVendors(city);
   const square = (x: number, z: number, face: number, w: number, d: number, back: number): Point[] =>
@@ -931,10 +967,12 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
   root.add(bay);
   const ringMat = new THREE.MeshBasicMaterial({ color: 0xf5b041, transparent: true, opacity: 0.6, depthWrite: false });
   for (const v of vendors) {
-    root.add(vendorModel(v, textures, plain, materials.canvas));
+    const model = vendorModel(v, textures, plain, materials.canvas);
+    model.position.y = ground(v.x, v.z);
+    root.add(model);
     const mark = new THREE.Mesh(new THREE.RingGeometry(2.3, 2.7, 28), ringMat);
     mark.rotation.x = -Math.PI / 2;
-    mark.position.set(v.stop[0], 0.12, v.stop[1]);
+    mark.position.set(v.stop[0], ground(v.stop[0], v.stop[1]) + 0.12, v.stop[1]);
     root.add(mark);
     landmarks.push({ x: v.x, z: v.z, label: v.name, icon: v.icon });
   }
@@ -943,17 +981,23 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
     if (bean) city.addSolid(square(bean[0], bean[1], 0, 5, 10, 0));
     if (wheel) for (const s of [-1, 1]) city.addSolid(square(wheel[0] + s * 9, wheel[1], 0, 2.5, 7, 0));
     city.addSolid(square(garage.x, garage.z, garage.face, 7, 4.8, 0));
-    for (const v of vendors) city.addSolid(v.kind === 'mill' ? square(v.x, v.z, v.face, 6, 3.2, 0) : square(v.x, v.z, v.face, 2.7, 1.3, 0));
+    for (const v of vendors) {
+      const [w, d] = v.kind === 'mill' ? [6, 3.2] : v.look === 'diner' ? [6.2, 3.7] : v.look === 'underground' ? [2.2, 1.9] : [2.7, 1.3];
+      city.addSolid(square(v.x, v.z, v.face, w, d, 0));
+    }
+    if (pass) city.addSolid(square(pass.garage.x, pass.garage.z, pass.garage.face, 7, 4.8, 0));
+  }
+  if (pass) {
+    const g = pass.garage;
+    const town = createAlpineGarage(textures);
+    town.position.set(g.x, ground(g.x, g.z), g.z);
+    town.rotation.y = g.face;
+    root.add(town);
+    landmarks.push({ x: g.x, z: g.z, label: 'Mountain Garage' });
   }
   landmarks.push({ x: garage.x, z: garage.z, label: style.garage });
 
   // ---- Edge of the map: a low barrier, then prairie and mountains, or wooded hills ----
-  // In Calgary, Bow Trail runs on through a gap in the west wall and up into the Rockies
-  const pass =
-    city.id === 'downtown_calgary'
-      ? createMountainPass(minX, PASS_Z, { grass: textures.groundAlpine, scree: textures.groundPass, bumps: textures.terrainLayers?.groundErosionNormal })
-      : null;
-  city.annex = pass && { gapZ: PASS_Z, gapHalf: PASS_GAP, depth: pass.depth, half: pass.half };
   const [gapLo, gapHi] = pass ? [PASS_Z - PASS_GAP, PASS_Z + PASS_GAP] : [midZ, midZ];
   const barrier = new THREE.Mesh(
     mergeGeometries([
@@ -998,12 +1042,14 @@ function build(city: Downtown, textures: ProceduralTextureSet): BuiltCalgaryMap 
     patrolLoop: city.circuit,
     landmarks,
     garagePos: garage.stop,
+    garages: pass ? [pass.garage.stop] : undefined,
     spawnPos: garage.stop,
     spawnHeading: garage.face - Math.PI / 2,
     worldRadius: (maxX - minX) / 2,
     city,
     vendors,
     update: (camera, x, z, clear) => {
+      pass?.update(x, z);
       for (const n of nearby) n.mesh.visible = Math.hypot(n.x - x, n.z - z) < n.far;
       train?.();
       camera.updateMatrixWorld();

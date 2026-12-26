@@ -45,6 +45,16 @@ export interface CityVendorSpot {
   z: number;
   stop: Point;
   face: number;
+  /** Vendors outside the street data carry their own name and look. */
+  name?: string;
+  pitch?: string;
+  look?: 'diner' | 'underground';
+  /** A job on fixed stops instead of random ones. */
+  offer?: { title: string; about: string };
+  course?: Array<{ label: string; x: number; z: number; done: string; rolling?: boolean }>;
+  courseTitle?: string;
+  /** Base pay, pay per metre, and the metres per second the clock allows. */
+  courseRate?: [number, number, number];
 }
 type Prop = { x: number; z: number; face: number };
 interface Link {
@@ -114,7 +124,8 @@ export class Downtown {
   readonly links: Link[][];
 
   /** Open country past the west wall, reached through a gap in it. Only the player goes there: see `resolve`'s `roam`. */
-  annex: { gapZ: number; gapHalf: number; depth: number; half: number } | null = null;
+  /** Land beyond the west wall, reached through a gap in it: keeps a point within its drivable corridor. */
+  annex: { gapZ: number; gapHalf: number; clamp(x: number, z: number, r: number): [number, number] } | null = null;
 
   private readonly solids: Point[][] = [];
   private readonly solidCells = new Map<number, number[]>();
@@ -346,9 +357,8 @@ export class Downtown {
       const gap = Math.abs(out.z - a.gapZ) <= a.gapHalf - r;
       if (gap || fromX < b.minX + r) {
         // Out in the valley, or passing through the gap: stay in the valley, and the wall beside the gap still stops you
-        let cx = Math.max(b.minX - a.depth + r, out.x);
+        let [cx, cz] = a.clamp(out.x, out.z, r);
         if (!gap) cx = Math.min(cx, b.minX - r);
-        const cz = Math.max(a.gapZ - a.half + r, Math.min(a.gapZ + a.half - r, out.z));
         if (cx !== out.x || cz !== out.z) {
           out.nx = Math.sign(cx - out.x);
           out.nz = out.nx ? 0 : Math.sign(cz - out.z);

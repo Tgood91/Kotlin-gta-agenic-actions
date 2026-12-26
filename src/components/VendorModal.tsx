@@ -65,7 +65,7 @@ export const VendorModal: React.FC<VendorModalProps> = ({ vendor, save, hp, maxH
         </div>
 
         <ul>
-          {jobOffers(city, vendor.kind).map((job) => (
+          {jobOffers(city, vendor.kind, vendor).map((job) => (
             <Row key={job.id} title={job.title} note={job.about}>
               <button type="button" className={`${action} bg-gold text-ink`} onClick={() => begin(() => onStartCityJob(job.id, vendor.id))}>
                 Start
