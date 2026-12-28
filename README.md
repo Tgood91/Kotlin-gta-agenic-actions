@@ -126,8 +126,18 @@ Rebuild the data with `tools/calgary-map` and the materials with `tools/downtown
 
 ### Prerequisites
 
-- **Node.js** 18+ (or Bun)
+- **Node.js** 20.19+ or 22.12+ (or Bun)
 - Modern WebGL-capable desktop or Android mobile browser
+
+### Run it on your own PC (free)
+
+In Git Bash on Windows, or a terminal on macOS or Linux:
+
+```bash
+bash start-local.sh
+```
+
+It installs the packages on the first run, then serves the game at http://localhost:3000. Phones on the same Wi-Fi can play at `http://<this PC's address>:3000`. The game plays on its own; marketplace items come from a marketplace server on the same PC, which Tanazolab's `calgary-gta/start-local.sh` starts in a second window. Add `--live-shop` to use the live marketplace instead.
 
 ### Commands
 
