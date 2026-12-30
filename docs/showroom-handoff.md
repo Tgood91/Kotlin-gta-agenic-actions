@@ -1,5 +1,13 @@
 # Showroom builds: handoff for Claude Code
 
+## Start here
+
+Paste this into Claude Code, in a clone of `Tgood91/Kotlin-gta-agenic-actions`:
+
+> Check out branch `claude/video-builds-showroom` and read `docs/showroom-handoff.md`. Run `bun install --frozen-lockfile`, `npm run golden`, `npx tsc --noEmit` and `bun run build`, and tell me the results. Then open the Aftermarket > Cars showroom in the game and look at the four new cars. Do not merge to `main` or deploy until I say so (a push to `main` deploys calgary-gta.onrender.com). First jobs, in order: (1) the concrete floor in the "JDM Showroom" Airogel project is still a plain colour; build a material from `src/assets/showroom/floor-*.webp`; (2) round-nosed 180SX front end and the simple R34 tail lights listed under Known gaps; (3) ask me for specs before adding the four cars to the marketplace list in `data/vehicles.lua`.
+
+The branch is pushed and finished. Nothing from it is deployed.
+
 Four cars built from the owner's clips and stills, coded twice (Lua and TypeScript) and checked against one golden file.
 
 | Car | Taken from | Look |
@@ -66,4 +74,6 @@ Decals are plain lettering in Poppins (OFL) in `src/assets/showroom/decals/`. To
 - The Skyline R34 rear has simple ring lamps, not the real lamp internals.
 - Interiors are simple (two seats, dash, wheel, cage on the 180SX).
 - The first load of a car takes about a second on the main thread while its body is built.
+- The Airogel project's "Studio Floor" is a plain dark colour. The game's showroom uses the real concrete textures (`Showroom.tsx`); the Airogel scene does not yet.
+- The Airogel scene has no floor reflections of the car; the game showroom has none either.
 - The overhead strip lights wash out roofs a little in some views. Lower the panel values in `studio.ts` if that bothers.
