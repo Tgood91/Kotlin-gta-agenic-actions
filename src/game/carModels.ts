@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { addWheels, carBody, CarShape, carWheel, Detail } from './carBody';
 import { Baked, Kit, meshes, Surface } from './gear';
+import { createShowroomCar } from './showroomModel';
 import type { VehicleId } from './types';
 
 // ---- Paint ----
@@ -196,6 +197,8 @@ const AFTERMARKET_SHAPES: Record<string, Listed> = {
   subaru_impreza_wrx_sti_gc8: list({ ...gc8, doors: 2 }, BLUE, 'gold', 6, 'tall', { scoop: true }),
 };
 export function createAftermarketCar(id: string): THREE.Group | null {
+  const build = createShowroomCar(id);
+  if (build) return build;
   const entry = AFTERMARKET_SHAPES[id];
   return entry ? meshes(stillCar(`aftermarket-${id}`, entry.shape, 'near'), paint(entry.paint, true)) : null;
 }
